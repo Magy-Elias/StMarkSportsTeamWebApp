@@ -38,8 +38,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
   const { data, error } = await supabase.from('events').select('*').eq('id', id).maybeSingle();
 
-  if (error) return <p className="error">{error.message} <Link href="/calendar">Back to calendar</Link></p>;
-  if (!data) return <p className="error">Event not found. <Link href="/calendar">Back to calendar</Link></p>;
+  if (error) return <p className="error">{error.message} <Link href="/events">Back to events</Link></p>;
+  if (!data) return <p className="error">Event not found. <Link href="/events">Back to events</Link></p>;
 
   const event = data as unknown as Event;
   const schedule = parseSchedule(event.schedule);
@@ -54,7 +54,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   return (
     <article className="card" dir="rtl">
       <div dir="ltr">
-        <Link href="/calendar" className="back-link">← Back</Link>
+        <Link href="/events" className="back-link">← Back</Link>
       </div>
       <div className="detail-header">
         <div>
