@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase/client';
 import DeclineDialog from '@/components/DeclineDialog';
+import { useIsAdmin } from '@/components/ViewerProvider';
 import { sendStatusEmail, type EmailResult } from '@/lib/notify';
 import { formatRange, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
 import { CalendarIcon, CheckIcon, ClockIcon, CloseIcon, EyeIcon, GamesIcon, MailIcon, PhoneIcon, PinIcon, UserIcon } from '@/components/icons';
@@ -22,6 +23,8 @@ const formatDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function Pending() {
+  // Only the admin can approve or decline; members can look.
+  const admin = useIsAdmin();
   const [events, setEvents] = useState<PendingEvent[]>([]);
   // Approved on this visit: the card stays, marked approved, with Event Management enabled.
   const [approvedIds, setApprovedIds] = useState<Set<string>>(new Set());
@@ -84,7 +87,11 @@ export default function Pending() {
       <header className="page-header">
         <div>
           <h1>Events Pending</h1>
-          <p className="muted">Review new events. Approve them, then add the games plan with One 99 Event Management.</p>
+          <p className="muted">
+            {admin
+              ? 'Review new events. Approve them, then add the games plan with One 99 Event Management.'
+              : 'New events waiting for the admin to approve or decline them.'}
+          </p>
         </div>
         {!loading && !loadError && (
           <span className="count-badge">{waiting} waiting</span>
@@ -158,7 +165,7 @@ export default function Pending() {
                 <Link href={`/events/${ev.id}`} className="btn btn-ghost">
                   <EyeIcon size={17} /> View details
                 </Link>
-                {declineMessage ? null : approved ? (
+                {!admin ? null : declineMessage ? null : approved ? (
                   <Link href={`/event-management?event=${ev.id}`} className="btn btn-primary">
                     <GamesIcon size={17} /> Open One 99 Event Management
                   </Link>
@@ -172,7 +179,7 @@ export default function Pending() {
                     <CheckIcon size={17} /> {approvingId === ev.id ? 'Approving…' : 'Approve'}
                   </button>
                 )}
-                {!approved && !declineMessage && (
+                {admin && !approved && !declineMessage && (
                   <button
                     type="button"
                     onClick={() => setDecliningEvent(ev)}

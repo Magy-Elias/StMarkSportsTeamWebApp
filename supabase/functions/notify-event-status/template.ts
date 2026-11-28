@@ -109,10 +109,16 @@ function detailRows(event: StatusEmailEvent): [string, string, string][] {
   return rows;
 }
 
-/** Event details table (label column + value column, striped rows). */
+/** Event details table, with its title. */
 function detailsTableHtml(rows: [string, string, string][]): string {
   return `
     <div style="margin:24px 0 8px;color:${NAVY};font-weight:700;font-size:15px;">تفاصيل الحدث</div>
+    ${tableHtml(rows)}`;
+}
+
+/** A label column + value column table, striped rows. */
+function tableHtml(rows: [string, string, string][]): string {
+  return `
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border:1px solid ${BORDER};border-radius:12px;overflow:hidden;">
       ${rows
         .map(
@@ -290,6 +296,149 @@ export function buildNewEventEmail(event: NewEventEmailEvent, siteUrl: string, w
     'تفاصيل الحدث:',
     ...rows.map(([label, , plain]) => `${label}: ${plain}`),
     ...(site ? ['', `مراجعة الطلب: ${site}/pending`] : []),
+  ].join('\n');
+
+  return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
+}
+
+/** Extra fields for the "you've been assigned" email. */
+export type AssignmentEmailEvent = StatusEmailEvent & { id: string };
+
+export type Assignment = {
+  /** The person the email goes to. */
+  name: string;
+  role: 'leader' | 'co_leader';
+  /** Which day of the event (0 = Day 1). */
+  dayIndex: number;
+  /** That day's leader and co-leaders (names), shown in the email. */
+  leader?: string | null;
+  coLeaders: string[];
+};
+
+/**
+ * Email to a team member when the admin makes them a day's Leader or
+ * Co-Leader (Event Management): their role, the day's leaders, all the event's
+ * details in a table and a button to Event Management.
+ */
+export function buildAssignmentEmail(
+  event: AssignmentEmailEvent,
+  a: Assignment,
+  siteUrl: string,
+  withLogo = true,
+): StatusEmail {
+  const site = siteUrl.replace(/\/+$/, '');
+  const slots = slotsOf(event.schedule);
+  const day = slots[a.dayIndex];
+  const multiDay = slots.length > 1;
+  const roleAr = a.role === 'leader' ? 'قائد الحدث' : 'مساعد قائد الحدث';
+  const roleEn = a.role === 'leader' ? 'Leader' : 'Co-Leader';
+  const dayAr = multiDay ? ` (اليوم ${a.dayIndex + 1})` : '';
+  const dayEn = multiDay ? ` (Day ${a.dayIndex + 1})` : '';
+  const subject = `ONE99 Sports Team | ${roleEn}: ${event.title}${dayEn}`;
+
+  // Who leads this day, then the event's details.
+  const teamRows: [string, string, string][] = [['دورك', `${roleAr} · <span dir="ltr">${roleEn}</span>`, `${roleAr} (${roleEn})`]];
+  if (multiDay && day) {
+    const times = `${time12(day.from)} – ${time12(day.to)}`;
+    teamRows.push([
+      'اليوم',
+      `اليوم ${a.dayIndex + 1}: ${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
+      `اليوم ${a.dayIndex + 1}: ${arDate(day.date)} ${times}`,
+    ]);
+  }
+  if (filled(a.leader)) teamRows.push(['القائد (Leader)', esc(a.leader), String(a.leader)]);
+  if (a.coLeaders.length) {
+    teamRows.push(['مساعدو القائد (Co-Leaders)', esc(a.coLeaders.join('، ')), a.coLeaders.join(', ')]);
+  }
+  const rows = detailRows(event);
+
+  const badge = `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#E6F6EF;color:#0F8A5F;font-weight:700;font-size:14px;">${roleAr} · <span dir="ltr">${roleEn}</span></span>`;
+  const open = site
+    ? `
+      <p style="margin:22px 0 0;">
+        <a href="${site}/event-management?event=${encodeURIComponent(event.id)}" style="display:inline-block;padding:11px 22px;border-radius:10px;background:${BLUE};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;">إضافة الألعاب في Event Management</a>
+      </p>`
+    : '';
+  const main = `
+            ${badge}
+            <p style="margin:18px 0 0;font-size:17px;color:${NAVY};font-weight:700;">مرحباً ${esc(a.name)}،</p>
+            <p style="margin:10px 0 0;font-size:15px;line-height:1.8;color:${NAVY};">تم اختيارك <strong>${roleAr}</strong> (${roleEn}) لحدث «${esc(event.title)}»${dayAr}. يمكنك الآن إضافة الألعاب وقائد كل لعبة والأدوات المطلوبة من خلال Event Management.</p>
+            <div style="margin:24px 0 8px;color:${NAVY};font-weight:700;font-size:15px;">فريق القيادة</div>
+            ${tableHtml(teamRows)}
+            ${detailsTableHtml(rows)}
+            ${open}`;
+  const when = day ? enDate(day.date) : enDate(event.event_date);
+  const englishLine = `Hi ${esc(a.name)}, you have been assigned as the <strong>${roleEn}</strong> of “${esc(event.title)}”${dayEn} on ${esc(when)}. Open Event Management to add the games, game leaders and tools.`;
+
+  const text = [
+    'ONE99 Sports Team',
+    '',
+    `مرحباً ${a.name}،`,
+    `تم اختيارك ${roleAr} (${roleEn}) لحدث «${event.title}»${dayAr}.`,
+    '',
+    ...teamRows.map(([label, , plain]) => `${label}: ${plain}`),
+    '',
+    'تفاصيل الحدث:',
+    ...rows.map(([label, , plain]) => `${label}: ${plain}`),
+    ...(site ? ['', `Event Management: ${site}/event-management?event=${event.id}`] : []),
+  ].join('\n');
+
+  return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
+}
+
+/**
+ * Email to an event's leaders and co-leaders when the admin changes its
+ * details (Edit page): what changed, then all the event's details in a table
+ * and a button to the event.
+ */
+export function buildUpdatedEmail(
+  event: AssignmentEmailEvent,
+  person: { name: string; role: 'leader' | 'co_leader' },
+  changes: string[],
+  siteUrl: string,
+  withLogo = true,
+): StatusEmail {
+  const site = siteUrl.replace(/\/+$/, '');
+  const roleAr = person.role === 'leader' ? 'قائد' : 'مساعد قائد';
+  const roleEn = person.role === 'leader' ? 'Leader' : 'Co-Leader';
+  const subject = `ONE99 Sports Team | تم تحديث الحدث: ${event.title}`;
+  const rows = detailRows(event);
+  const changed = changes.filter((c) => filled(c));
+
+  const badge = `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#FFF4E0;color:#A15C07;font-weight:700;font-size:14px;">تحديث · <span dir="ltr">Updated</span></span>`;
+  const changedHtml = changed.length
+    ? `
+            <div style="margin:18px 0 0;padding:12px 16px;border-radius:12px;background:#FFF9EE;border:1px solid #F5DDB0;color:${NAVY};font-size:15px;line-height:1.8;">
+              <strong>ما الذي تغيّر:</strong> ${changed.map(esc).join('، ')}
+            </div>`
+    : '';
+  const view = site
+    ? `
+      <p style="margin:22px 0 0;">
+        <a href="${site}/events/${encodeURIComponent(event.id)}" style="display:inline-block;padding:11px 22px;border-radius:10px;background:${BLUE};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;">عرض الحدث</a>
+      </p>`
+    : '';
+  const main = `
+            ${badge}
+            <p style="margin:18px 0 0;font-size:17px;color:${NAVY};font-weight:700;">مرحباً ${esc(person.name)}،</p>
+            <p style="margin:10px 0 0;font-size:15px;line-height:1.8;color:${NAVY};">تم تحديث تفاصيل حدث «${esc(event.title)}» الذي أنت ${roleAr} (${roleEn}) فيه. من فضلك راجع التفاصيل الجديدة أدناه.</p>
+            ${changedHtml}
+            ${detailsTableHtml(rows)}
+            ${view}`;
+  const englishLine = `Hi ${esc(person.name)}, the details of “${esc(event.title)}”, where you are ${person.role === 'leader' ? 'the' : 'a'} <strong>${roleEn}</strong>, have been updated${
+    changed.length ? ` (${changed.length} change${changed.length > 1 ? 's' : ''})` : ''
+  }. Please check the new details.`;
+
+  const text = [
+    'ONE99 Sports Team',
+    '',
+    `مرحباً ${person.name}،`,
+    `تم تحديث تفاصيل حدث «${event.title}» الذي أنت ${roleAr} (${roleEn}) فيه.`,
+    ...(changed.length ? ['', `ما الذي تغيّر: ${changed.join('، ')}`] : []),
+    '',
+    'تفاصيل الحدث:',
+    ...rows.map(([label, , plain]) => `${label}: ${plain}`),
+    ...(site ? ['', `عرض الحدث: ${site}/events/${event.id}`] : []),
   ].join('\n');
 
   return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };

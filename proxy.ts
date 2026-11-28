@@ -4,6 +4,8 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/env';
 
 // Pages anyone can open without logging in.
 const PUBLIC_PATHS = ['/login', '/event-registration'];
+// Where logged-in accounts that aren't on the team list (public.users) end up.
+const NO_ACCESS = '/no-access';
 
 const isPublic = (pathname: string) =>
   PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -41,8 +43,19 @@ export async function proxy(request: NextRequest) {
     return redirect;
   };
 
-  if (!loggedIn && !isPublic(pathname)) return redirectTo('/login');
-  if (loggedIn && pathname === '/login') return redirectTo('/');
+  if (!loggedIn) return isPublic(pathname) ? response : redirectTo('/login');
+
+  // Logged in: only emails on the team list (public.users) get into the app.
+  // (Event Registration stays open to everyone.)
+  if (pathname.startsWith('/event-registration')) return response;
+  const email = String(data!.claims.email ?? '').toLowerCase();
+  const { data: member, error } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
+  // If the team list can't be read (e.g. its migration hasn't been run yet),
+  // don't lock everyone out: the database rules still apply.
+  const onTeam = error ? true : Boolean(member);
+
+  if (!onTeam) return pathname === NO_ACCESS ? response : redirectTo(NO_ACCESS);
+  if (pathname === '/login' || pathname === NO_ACCESS) return redirectTo('/');
 
   return response;
 }

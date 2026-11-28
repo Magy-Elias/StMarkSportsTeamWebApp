@@ -2,10 +2,15 @@ import { notFound } from 'next/navigation';
 import EventForm from '@/components/EventForm';
 import { FORM1_FIELDS } from '@/components/form1Fields';
 import { createClient } from '@/lib/supabase/server';
+import { isAdmin } from '@/lib/roles';
+import { getViewer } from '@/lib/viewer';
 
 // Edit an event's Form 1 details. Requires login (see proxy.ts).
 export default async function EditEventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!isAdmin(await getViewer())) {
+    return <p className="error">Only the admin can edit events.</p>;
+  }
   const supabase = await createClient();
 
   const { data, error } = await supabase

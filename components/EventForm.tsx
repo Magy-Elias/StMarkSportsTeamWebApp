@@ -7,7 +7,7 @@ import DatePicker from '@/components/DatePicker';
 import ScheduleInput from '@/components/ScheduleInput';
 import { emptyFormSlot, fromFormSlots, parseSchedule, toFormSlots, type FormSlot, type ScheduleRules } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase/client';
-import { notifyTeamOfSubmission } from '@/lib/notify';
+import { notifyTeamOfSubmission, sendEventUpdatedEmails } from '@/lib/notify';
 
 // 'schedule' = rows of date + from + to (see components/ScheduleInput.tsx).
 export type FieldType = 'text' | 'date' | 'time' | 'textarea' | 'select' | 'number' | 'tel' | 'email' | 'schedule';
@@ -60,6 +60,17 @@ export const saveErrorMessage = (error: { code?: string; message: string }) =>
   error.code === '23505'
     ? 'يوجد حدث بنفس الاسم في نفس التاريخ بالفعل. من فضلك غيّر اسم الخدمة او الاجتماع أو التاريخ.'
     : `Could not save: ${error.message}`;
+
+/** Names of the fields whose saved value is different from before (Edit page). */
+function changedFieldNames(fields: Field[], before: Record<string, string>, after: Record<string, unknown>): string[] {
+  const norm = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+  return fields
+    .filter((f) => {
+      if (f.type === 'schedule') return JSON.stringify(parseSchedule(before[f.name] ?? '')) !== JSON.stringify(parseSchedule(after[f.name]));
+      return norm(before[f.name]) !== norm(after[f.name]);
+    })
+    .map((f) => (f.type === 'schedule' ? (f.sectionLabel ?? f.label) : f.label));
+}
 
 const TOO_SOON = 'يجب أن يكون تاريخ الحدث بعد أسبوعين على الأقل من اليوم.';
 
@@ -258,6 +269,9 @@ export default function EventForm({
       // Only the form's fields are updated; status and the games plan stay as they are.
       const { error } = await supabase.from('events').update(fieldValues).eq('id', eventId);
       if (error) return setStatus({ state: 'error', message: saveErrorMessage(error), id: '' });
+      // Tell the event's leaders and co-leaders what changed (doesn't hold up the page).
+      const changes = changedFieldNames(fields, initialValues ?? {}, fieldValues);
+      if (changes.length) void sendEventUpdatedEmails(eventId, changes);
       router.push(`/events/${eventId}`);
       router.refresh();
       return;

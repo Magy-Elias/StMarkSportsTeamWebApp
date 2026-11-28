@@ -15,6 +15,13 @@ The interface is in **English**, except Form 1 and the event details, which are 
 Every page requires logging in, except Form 1 and the login screen.
 
 - `/login`: sign in with email and password
+### Roles
+The team list is the `users` table in Supabase: add a row (full name + email, role `user` or `admin`) for each person who may use the website. On the login page they type their email; the first time, they set a password and are signed in straight away.
+
+- **Admin** (`one.99.stmark@gmail.com`): can do everything: approve/decline/edit/delete events, assign each day's leader and co-leader.
+- **User** (anyone else on the team list): can view every page, but can't approve, decline, edit or delete events. In Event Management they can add and change the games (game leader, name, description, tools) only on the event days where the admin made them the leader or co-leader.
+
+The database enforces these rules (see [`supabase/migrations/20261129000000_team_list_and_roles.sql`](supabase/migrations/20261129000000_team_list_and_roles.sql)); hidden buttons are only for a clean UI.
 - `/`: home page with links to each section
 - `/calendar`: monthly calendar of events that have a games plan (saved through Event Management)
 - `/pending`: events waiting for approval; approve them, then open Event Management

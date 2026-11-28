@@ -315,6 +315,7 @@ main.no-sidebar { margin-left: 0; }
 .day-plan-view + .day-plan-view { margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--border); }
 .day-plan-view > h3 { margin: 0 0 8px; }
 .day-plan-view > h3 small { font-weight: 400; font-size: 0.85rem; }
+.day-plan-view .games-grid { margin-top: 14px; }
 .game dl div { grid-template-columns: 140px 1fr; }
 
 /* ==========================================================================
@@ -1054,4 +1055,34 @@ main { min-height: 100dvh; }
   .cal-legend { gap: 8px 14px; font-size: 0.8rem; }
 
   .pending-actions .btn { flex: 1 1 100%; }
+}
+
+/* ==========================================================================
+   Roles: sidebar role, login steps, no-access page, Event Management leaders
+   ========================================================================== */
+.sidebar-user-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sidebar-role { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-blue-light); }
+.login-welcome { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-blue-tint); font-size: 0.92rem; }
+
+.awaiting-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.awaiting-card > h1 { border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
+.awaiting-icon {
+  width: 64px; height: 64px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--warning-tint); color: var(--warning);
+}
+.awaiting-icon.is-declined { background: var(--danger-tint); color: var(--danger); }
+.awaiting-email { margin: 4px 0 8px; font-size: 0.92rem; }
+
+.em-intro { margin-top: -8px; }
+.leaders-assign { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px 14px; align-items: end; }
+@media (max-width: 900px) { .leaders-assign { grid-template-columns: repeat(3, minmax(0, 1fr)); } .form .leaders-assign > .leaders-save { grid-column: 1 / -1; justify-self: start; } }
+.form .leaders-assign > .leaders-save { padding: 10px 18px; }
+.leaders-legacy { grid-column: 1 / -1; margin: 0; }
+.leaders-view { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+.leaders-view > div { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #FAFCFF; }
+.leaders-view dt { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.leaders-view dd { margin: 4px 0 0; font-weight: 600; }
+
+@media (max-width: 640px) {
+  .leaders-assign, .leaders-view { grid-template-columns: 1fr; }
 }
