@@ -5,8 +5,11 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { CalendarIcon, ClockIcon, FormIcon, GamesIcon, HomeIcon, ListIcon, LogoutIcon } from '@/components/icons';
+import { isAdmin, type Viewer } from '@/lib/roles';
 
-export default function Sidebar({ email }: { email: string | null }) {
+export default function Sidebar({ viewer }: { viewer: Viewer }) {
+  const email = viewer.email;
+  const admin = isAdmin(viewer);
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
@@ -98,6 +101,7 @@ export default function Sidebar({ email }: { email: string | null }) {
               >
                 <item.Icon size={19} />
                 {item.label}
+
               </Link>
             );
           })}
@@ -106,7 +110,10 @@ export default function Sidebar({ email }: { email: string | null }) {
           {email && (
             <div className="sidebar-user" title={email}>
               <span className="sidebar-avatar" aria-hidden="true">{email[0]?.toUpperCase()}</span>
-              <span className="sidebar-email">{email}</span>
+              <span className="sidebar-user-text">
+                <span className="sidebar-email">{viewer.name !== email ? viewer.name : email}</span>{' '}
+                <span className="sidebar-role">{admin ? 'Admin' : 'Member'}</span>
+              </span>
             </div>
           )}
           <button type="button" onClick={signOut} disabled={signingOut} className="sidebar-signout">

@@ -1,36 +1,133 @@
 'use client';
 
 import { Suspense, useState } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { EyeIcon, EyeOffIcon } from '@/components/icons';
+
+// Sign in, email first:
+//   1. Type your email → Continue. The email must be on the team list
+//      (public.users, filled in by the admin in Supabase).
+//   2a. You already have a password → type it → Sign in.
+//   2b. First time (no account yet) → set a password + confirm → you're signed
+//       in straight away.
 
 // Only follow redirects to pages on this site (blocks "//evil.com" etc.).
 const safeNext = (next: string | null) =>
   next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
 
+type Step = 'email' | 'password' | 'set_password';
+
+const MIN_PASSWORD = 8;
+
+function PasswordInput({
+  value,
+  onChange,
+  autoComplete,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  autoComplete: string;
+  autoFocus?: boolean;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="password-field">
+      <input
+        type={show ? 'text' : 'password'}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required
+        autoFocus={autoFocus}
+      />
+      <button
+        type="button"
+        className="password-toggle"
+        onClick={() => setShow((v) => !v)}
+        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-pressed={show}
+        title={show ? 'Hide password' : 'Show password'}
+      >
+        {show ? <EyeOffIcon size={20} /> : <EyeIcon size={20} />}
+      </button>
+    </div>
+  );
+}
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const enter = () => {
+    router.replace(safeNext(searchParams.get('next')));
+    router.refresh();
+  };
+
+  const backToEmail = () => {
+    setStep('email');
+    setPassword('');
+    setConfirm('');
+    setError(null);
+    setNotice(null);
+  };
+
+  // Step 1: what does this email need?
+  const checkEmail = async () => {
+    const { data, error } = await supabase.rpc('login_email_status', { p_email: email.trim() });
+    if (error) return setError(`Could not check this email: ${error.message}`);
+    if (data === 'not_member') return setError('This email isn’t on the ONE99 team list. Please ask the admin to add you.');
+    if (data === 'no_password') return setError('This account has no password yet. Please ask the admin for help.');
+    setStep(data === 'set_password' ? 'set_password' : 'password');
+  };
+
+  const signIn = async () => {
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (!error) return enter();
+    if (error.message === 'Invalid login credentials') return setError('Wrong password.');
+    if (/not confirmed/i.test(error.message)) {
+      return setError('Please confirm your email first: open the link we sent you, then sign in.');
+    }
+    setError(error.message);
+  };
+
+  // First time: create the account with the chosen password and sign in.
+  const setFirstPassword = async () => {
+    if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
+    if (password !== confirm) return setError('The two passwords don’t match.');
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { emailRedirectTo: `${window.location.origin}/login` },
+    });
+    if (error) return setError(error.message);
+    if (data.session) return enter();
+    // Supabase is set to confirm new emails first.
+    setStep('password');
+    setPassword('');
+    setConfirm('');
+    setNotice('Your password is set. We sent a confirmation link to your email: open it, then sign in here.');
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (error) {
-      setError(error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message);
+    try {
+      if (step === 'email') await checkEmail();
+      else if (step === 'password') await signIn();
+      else await setFirstPassword();
+    } finally {
       setLoading(false);
-      return;
     }
-    router.replace(safeNext(searchParams.get('next')));
-    router.refresh();
   };
 
   return (
@@ -41,36 +138,47 @@ function LoginForm() {
           type="email"
           autoComplete="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            // Changing the email starts over from "Continue".
+            if (step !== 'email') backToEmail();
+          }}
           required
           autoFocus
         />
       </label>
-      <label>
-        <span>Password</span>
-        <div className="password-field">
-          <input
-            type={showPassword ? 'text' : 'password'}
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-          <button
-            type="button"
-            className="password-toggle"
-            onClick={() => setShowPassword((v) => !v)}
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
-            aria-pressed={showPassword}
-            title={showPassword ? 'Hide password' : 'Show password'}
-          >
-            {showPassword ? <EyeOffIcon size={20} /> : <EyeIcon size={20} />}
-          </button>
-        </div>
-      </label>
+
+      {step === 'password' && (
+        <label>
+          <span>Password</span>
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" autoFocus />
+        </label>
+      )}
+
+      {step === 'set_password' && (
+        <>
+          <p className="login-welcome">Welcome! This is your first time here, so please set a password.</p>
+          <label>
+            <span>Set password <small className="optional">(at least {MIN_PASSWORD} characters)</small></span>
+            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
+          </label>
+          <label>
+            <span>Confirm password</span>
+            <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />
+          </label>
+        </>
+      )}
+
       <button type="submit" disabled={loading}>
-        {loading ? 'Signing in…' : 'Sign in'}
+        {loading
+          ? 'Please wait…'
+          : step === 'email'
+            ? 'Continue'
+            : step === 'password'
+              ? 'Sign in'
+              : 'Login'}
       </button>
+      {notice && <p className="success" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
@@ -86,9 +194,6 @@ export default function LoginPage() {
         <Suspense>
           <LoginForm />
         </Suspense>
-        <p className="muted login-footer">
-          Want to submit a new event? <Link href="/event-registration">Open Event Registration</Link>, no login needed.
-        </p>
       </section>
     </div>
   );

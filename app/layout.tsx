@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { IBM_Plex_Sans_Arabic, Inter } from 'next/font/google';
 import Sidebar from '@/components/sidebar';
-import { createClient } from '@/lib/supabase/server';
+import ViewerProvider from '@/components/ViewerProvider';
+import { getViewer } from '@/lib/viewer';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
@@ -26,18 +27,19 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const email = typeof data?.claims?.email === 'string' ? data.claims.email : null;
-  const loggedIn = Boolean(data?.claims);
+  const viewer = await getViewer();
+  // The menu is for team members; logged-out visitors and accounts that aren't
+  // on the team list don't get it.
+  const withMenu = Boolean(viewer?.member);
 
   return (
     <html lang="en" className={`${inter.variable} ${arabic.variable} h-full`}>
       <body className="min-h-full antialiased">
         <div className="flex h-dvh">
-          {/* Logged-out visitors (login page, public Form 1) don't get the menu. */}
-          {loggedIn && <Sidebar email={email} />}
-          <main className={`flex-1 overflow-y-auto${loggedIn ? '' : ' no-sidebar'}`}>{children}</main>
+          {withMenu && viewer && <Sidebar viewer={viewer} />}
+          <main className={`flex-1 overflow-y-auto${withMenu ? '' : ' no-sidebar'}`}>
+            <ViewerProvider viewer={viewer}>{children}</ViewerProvider>
+          </main>
         </div>
       </body>
     </html>

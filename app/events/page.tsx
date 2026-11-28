@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { formatRange, orderedTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
-import { parseDayPlans, type DayPlan } from '@/lib/dayPlans';
+import { coLeaders, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import EventsDateFilter from '@/components/EventsDateFilter';
+import { isAdmin } from '@/lib/roles';
+import { getViewer } from '@/lib/viewer';
 import { displayStatus, hasGamesPlan, lastEventDate, teamToday } from '@/lib/status';
 import {
   CalendarIcon,
@@ -73,6 +75,7 @@ export default async function EventsPage({
   const date = active === 'approved' && isDate(dateParam) ? (dateParam as string) : '';
 
   const supabase = await createClient();
+  const admin = isAdmin(await getViewer());
   const { data, error } = await supabase
     .from('events')
     .select(
@@ -199,7 +202,7 @@ export default async function EventsPage({
                         {day?.title && <span className="leaders-sub" dir="auto">{day.title}</span>}
                       </td>
                       <td data-label="Leader" dir="auto">{plan?.leader || <span className="muted">—</span>}</td>
-                      <td data-label="Co-Leader" dir="auto">{plan?.co_leader || <span className="muted">—</span>}</td>
+                      <td data-label="Co-Leader" dir="auto">{coLeaders(plan) || <span className="muted">—</span>}</td>
                       <td data-label="Games' Leaders">
                         {games.length ? (
                           <ul className="leaders-games">
@@ -293,7 +296,7 @@ export default async function EventsPage({
                 </Link>
                 {!isDeclined && (
                   <Link href={`/event-management?event=${ev.id}`} className="btn btn-primary">
-                    <GamesIcon size={17} /> {planned ? 'Edit games plan' : 'Add games plan'}
+                    <GamesIcon size={17} /> {admin ? (planned ? 'Edit games plan' : 'Add games plan') : 'Games plan'}
                   </Link>
                 )}
               </div>

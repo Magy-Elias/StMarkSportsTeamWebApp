@@ -3,8 +3,11 @@ import { createClient } from '@/lib/supabase/server';
 import { formatRange, parseSchedule } from '@/lib/schedule';
 import { EditIcon } from '@/components/icons';
 import DeleteEventButton from '@/components/DeleteEventButton';
+import GameCard from '@/components/GameCard';
 import { displayStatus } from '@/lib/status';
-import { dayPlanFilled, parseDayPlans } from '@/lib/dayPlans';
+import { isAdmin } from '@/lib/roles';
+import { getViewer } from '@/lib/viewer';
+import { coLeaders, dayPlanFilled, parseDayPlans } from '@/lib/dayPlans';
 import type { Event } from '@/lib/types';
 
 // Fields shown on the detail page, in order. Add or remove entries here.
@@ -42,6 +45,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   if (!data) return <p className="error">Event not found. <Link href="/events">Back to events</Link></p>;
 
   const event = data as unknown as Event;
+  // Edit and Delete are for the admin only.
+  const admin = isAdmin(await getViewer());
   const schedule = parseSchedule(event.schedule);
   // "completed" is automatic: approved and its last date has passed.
   const status = displayStatus(event);
@@ -61,12 +66,14 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           <h1>{event.title}</h1>
           <span className={`status-badge ${status}`}>{STATUS_LABEL[status] ?? status}</span>
         </div>
+        {admin && (
         <div className="detail-actions">
           <Link href={`/events/${event.id}/edit`} className="btn btn-primary">
             <EditIcon size={17} /> Edit
           </Link>
           <DeleteEventButton eventId={event.id} eventTitle={event.title} />
         </div>
+        )}
       </div>
       {event.status === 'declined' && (
         <div className="decline-note" dir="auto">
@@ -125,18 +132,15 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 )}
                 <dl className="details">
                   {plan.leader && <div><dt>Leader</dt><dd>{plan.leader}</dd></div>}
-                  {plan.co_leader && <div><dt>Co-Leader</dt><dd>{plan.co_leader}</dd></div>}
+                  {coLeaders(plan) && <div><dt>{plan.co_leader && plan.co_leader2 ? 'Co-Leaders' : 'Co-Leader'}</dt><dd>{coLeaders(plan)}</dd></div>}
                 </dl>
-                {plan.games.map((g, j) => (
-                  <div key={j} className="game">
-                    <h3>{g.name || `Game ${j + 1}`}</h3>
-                    <dl className="details">
-                      {g.leader && <div><dt>Game Leader</dt><dd>{g.leader}</dd></div>}
-                      {g.description && <div><dt>Description</dt><dd>{g.description}</dd></div>}
-                      {g.tools && <div><dt>Tools / Material</dt><dd>{g.tools}</dd></div>}
-                    </dl>
+                {plan.games.length > 0 && (
+                  <div className="games-grid">
+                    {plan.games.map((g, j) => (
+                      <GameCard key={j} index={j} game={g} />
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             ))}
             {event.day_details && (
