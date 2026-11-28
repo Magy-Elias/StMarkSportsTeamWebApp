@@ -12,10 +12,14 @@
 //   SITE_URL        the website address (for the "submit a new request" link),
 //                   e.g. https://st-mark-sports-team-web-app.vercel.app
 //   EMAIL_REPLY_TO  optional: where replies go (default: the sending account)
+// Also emails team members when the admin makes them a day's Leader or
+// Co-Leader in Event Management: body { event_id, kind: "assigned", day, member_ids },
+// and an event's leaders / co-leaders when its details change: body
+// { event_id, kind: "updated", changes }.
 // SUPABASE_URL and SUPABASE_ANON_KEY are provided by Supabase automatically.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildNewEventEmail, buildStatusEmail, LOGO_CID } from './template.ts';
+import { buildAssignmentEmail, buildNewEventEmail, buildStatusEmail, buildUpdatedEmail, LOGO_CID } from './template.ts';
 import { LOGO_PNG_BASE64 } from './logo.ts';
 import { sendEmail } from './mailer.ts';
 
@@ -85,11 +89,126 @@ async function notifyTeam(eventId: string): Promise<Response> {
   return json(200, { sent: true, to: teamEmail() });
 }
 
+type Body = { event_id?: string; kind?: string; day?: number; member_ids?: string[]; changes?: string[] };
+
+/**
+ * "You've been assigned" emails (admin only): one to each of `member_ids` who
+ * is now the Leader or a Co-Leader of day `day`. Reads everything as the admin
+ * (the database's access rules apply).
+ */
+async function notifyAssigned(supabase: ReturnType<typeof createClient>, body: Body): Promise<Response> {
+  const { data: admin } = await supabase.rpc('is_admin');
+  if (admin !== true) return json(403, { error: 'Only the admin can send these emails' });
+  const day = Number(body.day);
+  const ids = [...new Set(body.member_ids ?? [])].filter((id) => typeof id === 'string');
+  if (!Number.isInteger(day) || day < 0) return json(400, { error: 'day is required' });
+  if (!ids.length) return json(400, { error: 'member_ids is required' });
+
+  const { data: event, error } = await supabase
+    .from('events')
+    .select(`id, day_plans, ${EVENT_COLUMNS}`)
+    .eq('id', body.event_id!)
+    .maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!event) return json(404, { error: 'Event not found' });
+  const plan = (Array.isArray(event.day_plans) ? event.day_plans[day] : null) as Record<string, string | null> | null;
+  if (!plan) return json(400, { error: 'No leaders are assigned for this day' });
+
+  const roleOf = (id: string) =>
+    plan.leader_id === id ? 'leader' : plan.co_leader_id === id || plan.co_leader2_id === id ? 'co_leader' : null;
+  const { data: people, error: peopleError } = await supabase
+    .from('users')
+    .select('id, full_name, email')
+    .in('id', ids.filter((id) => roleOf(id)));
+  if (peopleError) return json(500, { error: peopleError.message });
+
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const coLeaders = [plan.co_leader, plan.co_leader2].filter((n): n is string => Boolean(n));
+  const sent: string[] = [];
+  const failed: { email: string; error: string }[] = [];
+  for (const person of people ?? []) {
+    const email = buildAssignmentEmail(
+      event,
+      { name: person.full_name || person.email, role: roleOf(person.id)!, dayIndex: day, leader: plan.leader, coLeaders },
+      site,
+    );
+    try {
+      await sendEmail({
+        to: person.email,
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+        replyTo: Deno.env.get('EMAIL_REPLY_TO') || undefined,
+        attachments: [{ filename: 'one99-logo.png', content: LOGO_PNG_BASE64, cid: LOGO_CID }],
+      });
+      sent.push(person.email);
+    } catch (e) {
+      failed.push({ email: person.email, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return json(200, { sent, failed });
+}
+
+/**
+ * "Event updated" emails (admin only): one to every leader and co-leader
+ * assigned to any day of the event, listing what changed (body.changes).
+ */
+async function notifyUpdated(supabase: ReturnType<typeof createClient>, body: Body): Promise<Response> {
+  const { data: admin } = await supabase.rpc('is_admin');
+  if (admin !== true) return json(403, { error: 'Only the admin can send these emails' });
+
+  const { data: event, error } = await supabase
+    .from('events')
+    .select(`id, day_plans, ${EVENT_COLUMNS}`)
+    .eq('id', body.event_id!)
+    .maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!event) return json(404, { error: 'Event not found' });
+
+  // Everyone assigned on any day; "leader" if they lead at least one day.
+  const roles = new Map<string, 'leader' | 'co_leader'>();
+  for (const plan of (Array.isArray(event.day_plans) ? event.day_plans : []) as Record<string, string | null>[]) {
+    if (plan?.leader_id) roles.set(plan.leader_id, 'leader');
+    for (const id of [plan?.co_leader_id, plan?.co_leader2_id]) {
+      if (id && !roles.has(id)) roles.set(id, 'co_leader');
+    }
+  }
+  if (!roles.size) return json(200, { sent: [], failed: [] });
+
+  const { data: people, error: peopleError } = await supabase
+    .from('users')
+    .select('id, full_name, email')
+    .in('id', [...roles.keys()]);
+  if (peopleError) return json(500, { error: peopleError.message });
+
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const changes = (Array.isArray(body.changes) ? body.changes : []).filter((c): c is string => typeof c === 'string').slice(0, 30);
+  const sent: string[] = [];
+  const failed: { email: string; error: string }[] = [];
+  for (const person of people ?? []) {
+    const email = buildUpdatedEmail(event, { name: person.full_name || person.email, role: roles.get(person.id)! }, changes, site);
+    try {
+      await sendEmail({
+        to: person.email,
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+        replyTo: Deno.env.get('EMAIL_REPLY_TO') || undefined,
+        attachments: [{ filename: 'one99-logo.png', content: LOGO_PNG_BASE64, cid: LOGO_CID }],
+      });
+      sent.push(person.email);
+    } catch (e) {
+      failed.push({ email: person.email, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return json(200, { sent, failed });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
 
-  const body = (await req.json().catch(() => ({}))) as { event_id?: string; kind?: string };
+  const body = (await req.json().catch(() => ({}))) as Body;
   if (!body.event_id) return json(400, { error: 'event_id is required' });
 
   // New Event Registration submission → email the team (no login needed).
@@ -105,6 +224,11 @@ Deno.serve(async (req) => {
   });
   const { data: userData } = await supabase.auth.getUser(token);
   if (!userData?.user) return json(401, { error: 'Login required' });
+
+  // Leader / co-leader assigned in Event Management → email them.
+  if (body.kind === 'assigned') return notifyAssigned(supabase, body);
+  // Event details changed (Edit page) → email its leaders and co-leaders.
+  if (body.kind === 'updated') return notifyUpdated(supabase, body);
 
   // Read the event as the logged-in user (the database's access rules apply).
   const { data: event, error } = await supabase

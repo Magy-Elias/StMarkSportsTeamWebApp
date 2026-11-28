@@ -9,7 +9,10 @@
 // event is approved or declined: ONE99 logo, a fixed message (approved) or the
 // saved decline message (declined), and all the event details in a table.
 // Also emails the ONE99 team (TEAM_EMAIL, default one.99.stmark@gmail.com) when
-// someone submits Event Registration (body { event_id, kind: "submitted" }).
+// someone submits Event Registration (body { event_id, kind: "submitted" }),
+// and team members when the admin makes them a day's Leader or Co-Leader
+// (body { event_id, kind: "assigned", day, member_ids }), and an event's
+// leaders / co-leaders when its details change (body { event_id, kind: "updated", changes }).
 // Sent over SMTP from the team's email account (e.g. Gmail). The logo is loaded
 // from SITE_URL/logo-192.png when sending and embedded in the email.
 //
@@ -130,10 +133,16 @@ function detailRows(event: StatusEmailEvent): [string, string, string][] {
   return rows;
 }
 
-/** Event details table (label column + value column, striped rows). */
+/** Event details table, with its title. */
 function detailsTableHtml(rows: [string, string, string][]): string {
   return `
     <div style="margin:24px 0 8px;color:${NAVY};font-weight:700;font-size:15px;">تفاصيل الحدث</div>
+    ${tableHtml(rows)}`;
+}
+
+/** A label column + value column table, striped rows. */
+function tableHtml(rows: [string, string, string][]): string {
+  return `
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border:1px solid ${BORDER};border-radius:12px;overflow:hidden;">
       ${rows
         .map(
@@ -316,6 +325,149 @@ function buildNewEventEmail(event: NewEventEmailEvent, siteUrl: string, withLogo
   return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
 }
 
+/** Extra fields for the "you've been assigned" email. */
+type AssignmentEmailEvent = StatusEmailEvent & { id: string };
+
+type Assignment = {
+  /** The person the email goes to. */
+  name: string;
+  role: 'leader' | 'co_leader';
+  /** Which day of the event (0 = Day 1). */
+  dayIndex: number;
+  /** That day's leader and co-leaders (names), shown in the email. */
+  leader?: string | null;
+  coLeaders: string[];
+};
+
+/**
+ * Email to a team member when the admin makes them a day's Leader or
+ * Co-Leader (Event Management): their role, the day's leaders, all the event's
+ * details in a table and a button to Event Management.
+ */
+function buildAssignmentEmail(
+  event: AssignmentEmailEvent,
+  a: Assignment,
+  siteUrl: string,
+  withLogo = true,
+): StatusEmail {
+  const site = siteUrl.replace(/\/+$/, '');
+  const slots = slotsOf(event.schedule);
+  const day = slots[a.dayIndex];
+  const multiDay = slots.length > 1;
+  const roleAr = a.role === 'leader' ? 'قائد الحدث' : 'مساعد قائد الحدث';
+  const roleEn = a.role === 'leader' ? 'Leader' : 'Co-Leader';
+  const dayAr = multiDay ? ` (اليوم ${a.dayIndex + 1})` : '';
+  const dayEn = multiDay ? ` (Day ${a.dayIndex + 1})` : '';
+  const subject = `ONE99 Sports Team | ${roleEn}: ${event.title}${dayEn}`;
+
+  // Who leads this day, then the event's details.
+  const teamRows: [string, string, string][] = [['دورك', `${roleAr} · <span dir="ltr">${roleEn}</span>`, `${roleAr} (${roleEn})`]];
+  if (multiDay && day) {
+    const times = `${time12(day.from)} – ${time12(day.to)}`;
+    teamRows.push([
+      'اليوم',
+      `اليوم ${a.dayIndex + 1}: ${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
+      `اليوم ${a.dayIndex + 1}: ${arDate(day.date)} ${times}`,
+    ]);
+  }
+  if (filled(a.leader)) teamRows.push(['القائد (Leader)', esc(a.leader), String(a.leader)]);
+  if (a.coLeaders.length) {
+    teamRows.push(['مساعدو القائد (Co-Leaders)', esc(a.coLeaders.join('، ')), a.coLeaders.join(', ')]);
+  }
+  const rows = detailRows(event);
+
+  const badge = `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#E6F6EF;color:#0F8A5F;font-weight:700;font-size:14px;">${roleAr} · <span dir="ltr">${roleEn}</span></span>`;
+  const open = site
+    ? `
+      <p style="margin:22px 0 0;">
+        <a href="${site}/event-management?event=${encodeURIComponent(event.id)}" style="display:inline-block;padding:11px 22px;border-radius:10px;background:${BLUE};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;">إضافة الألعاب في Event Management</a>
+      </p>`
+    : '';
+  const main = `
+            ${badge}
+            <p style="margin:18px 0 0;font-size:17px;color:${NAVY};font-weight:700;">مرحباً ${esc(a.name)}،</p>
+            <p style="margin:10px 0 0;font-size:15px;line-height:1.8;color:${NAVY};">تم اختيارك <strong>${roleAr}</strong> (${roleEn}) لحدث «${esc(event.title)}»${dayAr}. يمكنك الآن إضافة الألعاب وقائد كل لعبة والأدوات المطلوبة من خلال Event Management.</p>
+            <div style="margin:24px 0 8px;color:${NAVY};font-weight:700;font-size:15px;">فريق القيادة</div>
+            ${tableHtml(teamRows)}
+            ${detailsTableHtml(rows)}
+            ${open}`;
+  const when = day ? enDate(day.date) : enDate(event.event_date);
+  const englishLine = `Hi ${esc(a.name)}, you have been assigned as the <strong>${roleEn}</strong> of “${esc(event.title)}”${dayEn} on ${esc(when)}. Open Event Management to add the games, game leaders and tools.`;
+
+  const text = [
+    'ONE99 Sports Team',
+    '',
+    `مرحباً ${a.name}،`,
+    `تم اختيارك ${roleAr} (${roleEn}) لحدث «${event.title}»${dayAr}.`,
+    '',
+    ...teamRows.map(([label, , plain]) => `${label}: ${plain}`),
+    '',
+    'تفاصيل الحدث:',
+    ...rows.map(([label, , plain]) => `${label}: ${plain}`),
+    ...(site ? ['', `Event Management: ${site}/event-management?event=${event.id}`] : []),
+  ].join('\n');
+
+  return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
+}
+
+/**
+ * Email to an event's leaders and co-leaders when the admin changes its
+ * details (Edit page): what changed, then all the event's details in a table
+ * and a button to the event.
+ */
+function buildUpdatedEmail(
+  event: AssignmentEmailEvent,
+  person: { name: string; role: 'leader' | 'co_leader' },
+  changes: string[],
+  siteUrl: string,
+  withLogo = true,
+): StatusEmail {
+  const site = siteUrl.replace(/\/+$/, '');
+  const roleAr = person.role === 'leader' ? 'قائد' : 'مساعد قائد';
+  const roleEn = person.role === 'leader' ? 'Leader' : 'Co-Leader';
+  const subject = `ONE99 Sports Team | تم تحديث الحدث: ${event.title}`;
+  const rows = detailRows(event);
+  const changed = changes.filter((c) => filled(c));
+
+  const badge = `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#FFF4E0;color:#A15C07;font-weight:700;font-size:14px;">تحديث · <span dir="ltr">Updated</span></span>`;
+  const changedHtml = changed.length
+    ? `
+            <div style="margin:18px 0 0;padding:12px 16px;border-radius:12px;background:#FFF9EE;border:1px solid #F5DDB0;color:${NAVY};font-size:15px;line-height:1.8;">
+              <strong>ما الذي تغيّر:</strong> ${changed.map(esc).join('، ')}
+            </div>`
+    : '';
+  const view = site
+    ? `
+      <p style="margin:22px 0 0;">
+        <a href="${site}/events/${encodeURIComponent(event.id)}" style="display:inline-block;padding:11px 22px;border-radius:10px;background:${BLUE};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;">عرض الحدث</a>
+      </p>`
+    : '';
+  const main = `
+            ${badge}
+            <p style="margin:18px 0 0;font-size:17px;color:${NAVY};font-weight:700;">مرحباً ${esc(person.name)}،</p>
+            <p style="margin:10px 0 0;font-size:15px;line-height:1.8;color:${NAVY};">تم تحديث تفاصيل حدث «${esc(event.title)}» الذي أنت ${roleAr} (${roleEn}) فيه. من فضلك راجع التفاصيل الجديدة أدناه.</p>
+            ${changedHtml}
+            ${detailsTableHtml(rows)}
+            ${view}`;
+  const englishLine = `Hi ${esc(person.name)}, the details of “${esc(event.title)}”, where you are ${person.role === 'leader' ? 'the' : 'a'} <strong>${roleEn}</strong>, have been updated${
+    changed.length ? ` (${changed.length} change${changed.length > 1 ? 's' : ''})` : ''
+  }. Please check the new details.`;
+
+  const text = [
+    'ONE99 Sports Team',
+    '',
+    `مرحباً ${person.name}،`,
+    `تم تحديث تفاصيل حدث «${event.title}» الذي أنت ${roleAr} (${roleEn}) فيه.`,
+    ...(changed.length ? ['', `ما الذي تغيّر: ${changed.join('، ')}`] : []),
+    '',
+    'تفاصيل الحدث:',
+    ...rows.map(([label, , plain]) => `${label}: ${plain}`),
+    ...(site ? ['', `عرض الحدث: ${site}/events/${event.id}`] : []),
+  ].join('\n');
+
+  return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
+}
+
 // ------------------------------------------------------------------ server ---
 
 const cors = {
@@ -414,11 +566,114 @@ async function notifyTeam(eventId: string): Promise<Response> {
   return json(200, { sent: true, to: teamEmail() });
 }
 
+type Body = { event_id?: string; kind?: string; day?: number; member_ids?: string[]; changes?: string[] };
+
+/**
+ * "You've been assigned" emails (admin only): one to each of member_ids who is
+ * now the Leader or a Co-Leader of that day. Reads everything as the admin.
+ */
+async function notifyAssigned(supabase: ReturnType<typeof createClient>, body: Body): Promise<Response> {
+  const { data: admin } = await supabase.rpc('is_admin');
+  if (admin !== true) return json(403, { error: 'Only the admin can send these emails' });
+  const day = Number(body.day);
+  const ids = [...new Set(body.member_ids ?? [])].filter((id) => typeof id === 'string');
+  if (!Number.isInteger(day) || day < 0) return json(400, { error: 'day is required' });
+  if (!ids.length) return json(400, { error: 'member_ids is required' });
+
+  const { data: event, error } = await supabase
+    .from('events')
+    .select(`id, day_plans, ${EVENT_COLUMNS}`)
+    .eq('id', body.event_id!)
+    .maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!event) return json(404, { error: 'Event not found' });
+  const plan = (Array.isArray(event.day_plans) ? event.day_plans[day] : null) as Record<string, string | null> | null;
+  if (!plan) return json(400, { error: 'No leaders are assigned for this day' });
+
+  const roleOf = (id: string) =>
+    plan.leader_id === id ? 'leader' : plan.co_leader_id === id || plan.co_leader2_id === id ? 'co_leader' : null;
+  const { data: people, error: peopleError } = await supabase
+    .from('users')
+    .select('id, full_name, email')
+    .in('id', ids.filter((id) => roleOf(id)));
+  if (peopleError) return json(500, { error: peopleError.message });
+
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const logo = await loadLogo(site);
+  const coLeaders = [plan.co_leader, plan.co_leader2].filter((n): n is string => Boolean(n));
+  const sent: string[] = [];
+  const failed: { email: string; error: string }[] = [];
+  for (const person of people ?? []) {
+    const email = buildAssignmentEmail(
+      event,
+      { name: person.full_name || person.email, role: roleOf(person.id)!, dayIndex: day, leader: plan.leader, coLeaders },
+      site,
+      logo !== null,
+    );
+    try {
+      await send({ to: person.email, ...email, replyTo: Deno.env.get('EMAIL_REPLY_TO') || undefined }, logo);
+      sent.push(person.email);
+    } catch (e) {
+      failed.push({ email: person.email, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return json(200, { sent, failed });
+}
+
+/**
+ * "Event updated" emails (admin only): one to every leader and co-leader
+ * assigned to any day of the event, listing what changed (body.changes).
+ */
+async function notifyUpdated(supabase: ReturnType<typeof createClient>, body: Body): Promise<Response> {
+  const { data: admin } = await supabase.rpc('is_admin');
+  if (admin !== true) return json(403, { error: 'Only the admin can send these emails' });
+
+  const { data: event, error } = await supabase
+    .from('events')
+    .select(`id, day_plans, ${EVENT_COLUMNS}`)
+    .eq('id', body.event_id!)
+    .maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!event) return json(404, { error: 'Event not found' });
+
+  // Everyone assigned on any day; "leader" if they lead at least one day.
+  const roles = new Map<string, 'leader' | 'co_leader'>();
+  for (const plan of (Array.isArray(event.day_plans) ? event.day_plans : []) as Record<string, string | null>[]) {
+    if (plan?.leader_id) roles.set(plan.leader_id, 'leader');
+    for (const id of [plan?.co_leader_id, plan?.co_leader2_id]) {
+      if (id && !roles.has(id)) roles.set(id, 'co_leader');
+    }
+  }
+  if (!roles.size) return json(200, { sent: [], failed: [] });
+
+  const { data: people, error: peopleError } = await supabase
+    .from('users')
+    .select('id, full_name, email')
+    .in('id', [...roles.keys()]);
+  if (peopleError) return json(500, { error: peopleError.message });
+
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const logo = await loadLogo(site);
+  const changes = (Array.isArray(body.changes) ? body.changes : []).filter((c): c is string => typeof c === 'string').slice(0, 30);
+  const sent: string[] = [];
+  const failed: { email: string; error: string }[] = [];
+  for (const person of people ?? []) {
+    const email = buildUpdatedEmail(event, { name: person.full_name || person.email, role: roles.get(person.id)! }, changes, site, logo !== null);
+    try {
+      await send({ to: person.email, ...email, replyTo: Deno.env.get('EMAIL_REPLY_TO') || undefined }, logo);
+      sent.push(person.email);
+    } catch (e) {
+      failed.push({ email: person.email, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return json(200, { sent, failed });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
 
-  const body = (await req.json().catch(() => ({}))) as { event_id?: string; kind?: string };
+  const body = (await req.json().catch(() => ({}))) as Body;
   if (!body.event_id) return json(400, { error: 'event_id is required' });
 
   // New Event Registration submission → email the team (no login needed).
@@ -434,6 +689,11 @@ Deno.serve(async (req) => {
   });
   const { data: userData } = await supabase.auth.getUser(token);
   if (!userData?.user) return json(401, { error: 'Login required' });
+
+  // Leader / co-leader assigned in Event Management → email them.
+  if (body.kind === 'assigned') return notifyAssigned(supabase, body);
+  // Event details changed (Edit page) → email its leaders and co-leaders.
+  if (body.kind === 'updated') return notifyUpdated(supabase, body);
 
   const { data: event, error } = await supabase.from('events').select(EVENT_COLUMNS).eq('id', body.event_id).maybeSingle();
   if (error) return json(500, { error: error.message });

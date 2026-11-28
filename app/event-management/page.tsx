@@ -8,7 +8,8 @@ import EventDetailsTable, { EVENT_DETAILS_COLUMNS, type EventDetails } from '@/c
 import { useIsAdmin, useViewer } from '@/components/ViewerProvider';
 import { coLeaders, DAY_PLAN_COLUMNS, leadsDay, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import { formatRange, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
-import { EditIcon, TrashIcon } from '@/components/icons';
+import { EditIcon, MailIcon, TrashIcon } from '@/components/icons';
+import { sendAssignmentEmails, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
 
 // Flow:
@@ -60,6 +61,30 @@ const enDate = (iso: string) =>
 const dayHeading = (i: number, d?: ScheduleSlot) =>
   [`Day ${i + 1}`, d?.title, d && enDate(d.date), d && formatRange(d)].filter(Boolean).join(' · ');
 
+/** "Email sent to …" / "Email not sent: …" under Save leaders. */
+function AssignEmailNote({ result }: { result: AssignmentEmailsResult | 'sending' }) {
+  if (result === 'sending') {
+    return <p className="email-note leaders-legacy" role="status"><MailIcon size={16} /> Sending emails to the leaders…</p>;
+  }
+  if (!result.ok) {
+    return <p className="email-note is-failed leaders-legacy" role="status"><MailIcon size={16} /> Email not sent: {result.error}</p>;
+  }
+  return (
+    <>
+      {result.sent.length > 0 && (
+        <p className="email-note is-sent leaders-legacy" role="status">
+          <MailIcon size={16} /> Email sent to <span dir="ltr">{result.sent.join(', ')}</span>
+        </p>
+      )}
+      {result.failed.map((f) => (
+        <p key={f.email} className="email-note is-failed leaders-legacy" role="status">
+          <MailIcon size={16} /> Email to <span dir="ltr">{f.email}</span> not sent: {f.error}
+        </p>
+      ))}
+    </>
+  );
+}
+
 type EventOption = { id: string; title: string; event_date: string; day_plans?: unknown };
 
 function EventManagementContent() {
@@ -75,6 +100,8 @@ function EventManagementContent() {
   // Admin: leader / co-leader picked in the dropdowns, per day (not saved yet).
   const [picks, setPicks] = useState<Picks[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  // Admin: result of the "you've been assigned" emails, per day.
+  const [assignEmails, setAssignEmails] = useState<Record<number, AssignmentEmailsResult | 'sending'>>({});
   // The selected event's Event Registration details, shown read-only above the plan.
   const [details, setDetails] = useState<EventDetails | null>(null);
   const [status, setStatus] = useState<{ state: 'idle' | 'saving' | 'error' | 'saved'; message: string | null }>({
@@ -181,6 +208,17 @@ function EventManagementContent() {
       p_co_leader2: co_leader2 || null,
     });
     if (error) return setStatus({ state: 'error', message: error.message });
+    // Email whoever is new in a role (not people who kept the same role).
+    const before = savedPicks(saved[d]);
+    const newlyAssigned = PICK_FIELDS.map(({ key }) => picks[d][key]).filter(
+      (id, k) => id && id !== before[PICK_FIELDS[k].key],
+    );
+    if (newlyAssigned.length) {
+      setAssignEmails((all) => ({ ...all, [d]: 'sending' }));
+      void sendAssignmentEmails(eventId, d, newlyAssigned).then((result) =>
+        setAssignEmails((all) => ({ ...all, [d]: result })),
+      );
+    }
     const name = (id: string) => members.find((m) => m.id === id)?.name ?? null;
     setSaved((all) =>
       all.map((p, j) =>
@@ -292,6 +330,7 @@ function EventManagementContent() {
                             .join(' · ')}. Pick their accounts above.
                         </p>
                       )}
+                      {assignEmails[d] && <AssignEmailNote result={assignEmails[d]} />}
                       {members.length === 0 && (
                         <p className="field-hint leaders-legacy">
                           No team members yet. Add them to the <code>users</code> table in Supabase.
