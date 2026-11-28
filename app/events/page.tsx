@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
-import { formatRange, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
+import { formatRange, orderedTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
 import { parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import EventsDateFilter from '@/components/EventsDateFilter';
 import { displayStatus, hasGamesPlan, lastEventDate, teamToday } from '@/lib/status';
@@ -45,7 +45,11 @@ const formatDate = (iso: string) =>
 type Slot = { event: Row; day?: ScheduleSlot; dayIndex: number; plan?: DayPlan };
 
 const NO_TIME = 'none';
-const timeKey = (d?: ScheduleSlot) => (d ? `${d.from}-${d.to}` : NO_TIME);
+const timeKey = (d?: ScheduleSlot) => {
+  if (!d) return NO_TIME;
+  const { from, to } = orderedTimes(d);
+  return `${from}-${to}`;
+};
 const isDate = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
 /** Every day of the given events that falls on `date` (events without dates rows use their main date). */
@@ -100,7 +104,7 @@ export default async function EventsPage({
   const timeLabel = (key: string) => {
     if (key === NO_TIME) return 'No time set';
     const [from, to] = key.split('-');
-    return formatRange({ date, from, to });
+    return formatRange({ from, to });
   };
 
   // Days with approved events, for the calendar's highlights.

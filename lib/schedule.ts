@@ -30,8 +30,20 @@ export function formatTime(hhmm: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
-/** "4:30 PM – 6:00 PM" */
-export const formatRange = (s: ScheduleSlot) => `${formatTime(s.from)} – ${formatTime(s.to)}`;
+/**
+ * A day's times, earliest first. Some older events were saved with start and
+ * end the wrong way round (e.g. 12:00 PM → 11:00 AM, before the form checked
+ * for it); those are shown and sorted as 11:00 AM → 12:00 PM. Real overnight
+ * times (10:00 PM → 1:00 AM) stay as they are.
+ */
+export const orderedTimes = (s: Pick<ScheduleSlot, 'from' | 'to'>) =>
+  s.from && s.to && endsTooEarly(s.from, s.to) ? { from: s.to, to: s.from } : { from: s.from, to: s.to };
+
+/** "4:30 PM – 6:00 PM" (earliest time first, see orderedTimes) */
+export const formatRange = (s: Pick<ScheduleSlot, 'from' | 'to'>) => {
+  const { from, to } = orderedTimes(s);
+  return `${formatTime(from)} – ${formatTime(to)}`;
+};
 
 // ---- Form state ----------------------------------------------------------
 // While someone is filling in Form 1, each time is kept as its three parts so
