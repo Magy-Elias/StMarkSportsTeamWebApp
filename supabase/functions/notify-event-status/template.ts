@@ -310,8 +310,8 @@ export type Assignment = {
   role: 'leader' | 'co_leader';
   /** Which day of the event (0 = Day 1). */
   dayIndex: number;
-  /** That day's leader and co-leaders (names), shown in the email. */
-  leader?: string | null;
+  /** That day's leaders and co-leaders (names), shown in the email. */
+  leaders: string[];
   coLeaders: string[];
 };
 
@@ -332,6 +332,7 @@ export function buildAssignmentEmail(
   const multiDay = slots.length > 1;
   const roleAr = a.role === 'leader' ? 'قائد الحدث' : 'مساعد قائد الحدث';
   const roleEn = a.role === 'leader' ? 'Leader' : 'Co-Leader';
+  const roleArticle = (a.role === 'leader' ? a.leaders : a.coLeaders).length > 1 ? 'a' : 'the';
   const dayAr = multiDay ? ` (اليوم ${a.dayIndex + 1})` : '';
   const dayEn = multiDay ? ` (Day ${a.dayIndex + 1})` : '';
   const subject = `ONE99 Sports Team | ${roleEn}: ${event.title}${dayEn}`;
@@ -346,9 +347,15 @@ export function buildAssignmentEmail(
       `اليوم ${a.dayIndex + 1}: ${arDate(day.date)} ${times}`,
     ]);
   }
-  if (filled(a.leader)) teamRows.push(['القائد (Leader)', esc(a.leader), String(a.leader)]);
+  if (a.leaders.length) {
+    teamRows.push([a.leaders.length > 1 ? 'القادة (Leaders)' : 'القائد (Leader)', esc(a.leaders.join('، ')), a.leaders.join(', ')]);
+  }
   if (a.coLeaders.length) {
-    teamRows.push(['مساعدو القائد (Co-Leaders)', esc(a.coLeaders.join('، ')), a.coLeaders.join(', ')]);
+    teamRows.push([
+      a.coLeaders.length > 1 ? 'مساعدو القائد (Co-Leaders)' : 'مساعد القائد (Co-Leader)',
+      esc(a.coLeaders.join('، ')),
+      a.coLeaders.join(', '),
+    ]);
   }
   const rows = detailRows(event);
 
@@ -368,7 +375,7 @@ export function buildAssignmentEmail(
             ${detailsTableHtml(rows)}
             ${open}`;
   const when = day ? enDate(day.date) : enDate(event.event_date);
-  const englishLine = `Hi ${esc(a.name)}, you have been assigned as the <strong>${roleEn}</strong> of “${esc(event.title)}”${dayEn} on ${esc(when)}. Open Event Management to add the games, game leaders and tools.`;
+  const englishLine = `Hi ${esc(a.name)}, you have been assigned as ${roleArticle} <strong>${roleEn}</strong> of “${esc(event.title)}”${dayEn} on ${esc(when)}. Open Event Management to add the games, game leaders and tools.`;
 
   const text = [
     'ONE99 Sports Team',

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
-import { CalendarIcon, ClockIcon, FormIcon, GamesIcon, HomeIcon, ListIcon, LogoutIcon } from '@/components/icons';
+import { CalendarIcon, ClockIcon, FormIcon, GamesIcon, HomeIcon, ListIcon, LogoutIcon, UsersIcon } from '@/components/icons';
 import { isAdmin, type Viewer } from '@/lib/roles';
 
 export default function Sidebar({ viewer }: { viewer: Viewer }) {
@@ -23,6 +23,7 @@ export default function Sidebar({ viewer }: { viewer: Viewer }) {
     { href: '/events', label: 'Events', Icon: ListIcon },
     { href: '/event-registration', label: 'Event Registration', Icon: FormIcon },
     { href: '/event-management', label: 'Event Management', Icon: GamesIcon },
+    { href: '/conferences', label: 'Conferences', Icon: UsersIcon },
   ];
 
   // While the mobile menu is open: close it with Escape, and stop the page

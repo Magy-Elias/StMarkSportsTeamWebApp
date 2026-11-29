@@ -153,13 +153,28 @@ async function notifyTeam(eventId: string): Promise<Response> {
 
 type Body = { event_id?: string; kind?: string; day?: number; member_ids?: string[]; changes?: string[] };
 
+/** A day plan's people: lists, or the single fields from before lists. */
+function planPeople(plan: Record<string, unknown> | null | undefined) {
+  const list = (...v: unknown[]) =>
+    v.flatMap((x) => (Array.isArray(x) ? x : [x])).filter((x): x is string => typeof x === 'string' && x !== '');
+  const p = plan ?? {};
+  return {
+    leaderIds: Array.isArray(p.leader_ids) ? list(p.leader_ids) : list(p.leader_id),
+    coLeaderIds: Array.isArray(p.co_leader_ids) ? list(p.co_leader_ids) : list(p.co_leader_id, p.co_leader2_id),
+    leaders: Array.isArray(p.leaders) ? list(p.leaders) : list(p.leader),
+    coLeaders: Array.isArray(p.co_leaders) ? list(p.co_leaders) : list(p.co_leader, p.co_leader2),
+  };
+}
+
+
 /**
  * "You've been assigned" emails (admin only): one to each of member_ids who is
  * now the Leader or a Co-Leader of that day. Reads everything as the admin.
  */
 async function notifyAssigned(supabase: ReturnType<typeof createClient>, body: Body): Promise<Response> {
-  const { data: admin } = await supabase.rpc('is_admin');
-  if (admin !== true) return json(403, { error: 'Only the admin can send these emails' });
+  // The admin, or the leader of the event's conference.
+  const { data: allowed } = await supabase.rpc('can_manage_event', { p_event_id: body.event_id });
+  if (allowed !== true) return json(403, { error: 'Only the admin or the conference leader can send these emails' });
   const day = Number(body.day);
   const ids = [...new Set(body.member_ids ?? [])].filter((id) => typeof id === 'string');
   if (!Number.isInteger(day) || day < 0) return json(400, { error: 'day is required' });
@@ -172,11 +187,12 @@ async function notifyAssigned(supabase: ReturnType<typeof createClient>, body: B
     .maybeSingle();
   if (error) return json(500, { error: error.message });
   if (!event) return json(404, { error: 'Event not found' });
-  const plan = (Array.isArray(event.day_plans) ? event.day_plans[day] : null) as Record<string, string | null> | null;
+  const plan = (Array.isArray(event.day_plans) ? event.day_plans[day] : null) as Record<string, unknown> | null;
   if (!plan) return json(400, { error: 'No leaders are assigned for this day' });
+  const team = planPeople(plan);
 
   const roleOf = (id: string) =>
-    plan.leader_id === id ? 'leader' : plan.co_leader_id === id || plan.co_leader2_id === id ? 'co_leader' : null;
+    team.leaderIds.includes(id) ? 'leader' : team.coLeaderIds.includes(id) ? 'co_leader' : null;
   const { data: people, error: peopleError } = await supabase
     .from('users')
     .select('id, full_name, email')
@@ -185,13 +201,12 @@ async function notifyAssigned(supabase: ReturnType<typeof createClient>, body: B
 
   const site = Deno.env.get('SITE_URL') ?? '';
   const logo = await loadLogo(site);
-  const coLeaders = [plan.co_leader, plan.co_leader2].filter((n): n is string => Boolean(n));
   const sent: string[] = [];
   const failed: { email: string; error: string }[] = [];
   for (const person of people ?? []) {
     const email = buildAssignmentEmail(
       event,
-      { name: person.full_name || person.email, role: roleOf(person.id)!, dayIndex: day, leader: plan.leader, coLeaders },
+      { name: person.full_name || person.email, role: roleOf(person.id)!, dayIndex: day, leaders: team.leaders, coLeaders: team.coLeaders },
       site,
       logo !== null,
     );
@@ -223,11 +238,10 @@ async function notifyUpdated(supabase: ReturnType<typeof createClient>, body: Bo
 
   // Everyone assigned on any day; "leader" if they lead at least one day.
   const roles = new Map<string, 'leader' | 'co_leader'>();
-  for (const plan of (Array.isArray(event.day_plans) ? event.day_plans : []) as Record<string, string | null>[]) {
-    if (plan?.leader_id) roles.set(plan.leader_id, 'leader');
-    for (const id of [plan?.co_leader_id, plan?.co_leader2_id]) {
-      if (id && !roles.has(id)) roles.set(id, 'co_leader');
-    }
+  for (const plan of (Array.isArray(event.day_plans) ? event.day_plans : []) as Record<string, unknown>[]) {
+    const team = planPeople(plan);
+    for (const id of team.leaderIds) roles.set(id, 'leader');
+    for (const id of team.coLeaderIds) if (!roles.has(id)) roles.set(id, 'co_leader');
   }
   if (!roles.size) return json(200, { sent: [], failed: [] });
 

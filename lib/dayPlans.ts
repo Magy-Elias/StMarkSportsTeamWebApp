@@ -5,48 +5,64 @@ import type { EventGame } from '@/lib/types';
 // whole event in `leader` / `co_leader` / `games`; that counts as Day 1.
 
 export type DayPlan = {
-  /** Accounts the admin assigned (Event Management); they can change this day's games. */
-  leader_id?: string | null;
-  co_leader_id?: string | null;
-  co_leader2_id?: string | null;
+  /**
+   * Team members assigned by the admin or the conference leader (public.users
+   * ids): 1–2 leaders and up to 2 co-leaders. They can change this day's games.
+   */
+  leader_ids: string[];
+  co_leader_ids: string[];
   /** Their names (or free text on older events), for display. */
-  leader?: string | null;
-  co_leader?: string | null;
-  co_leader2?: string | null;
+  leaders: string[];
+  co_leaders: string[];
   games: EventGame[];
 };
+
+/** Leaders per day: at least 1, at most 2. Co-leaders: up to 2. */
+export const MAX_LEADERS = 2;
+export const MAX_CO_LEADERS = 2;
 
 type PlanSource = { day_plans?: unknown; leader?: string | null; co_leader?: string | null; games?: unknown };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const strings = (...values: unknown[]): string[] =>
+  values
+    .flatMap((v): unknown[] => (Array.isArray(v) ? (v as unknown[]) : [v]))
+    .filter((v): v is string => typeof v === 'string' && v.trim() !== '');
 
 /** Columns to load from the events table for parseDayPlans. */
 export const DAY_PLAN_COLUMNS = 'day_plans, leader, co_leader, games';
 
+/**
+ * One saved plan. Lists (leader_ids, leaders…) or, from before lists, single
+ * fields (leader_id, co_leader_id, co_leader2_id, leader…).
+ */
+function toPlan(p: Record<string, unknown>): DayPlan {
+  return {
+    leader_ids: Array.isArray(p.leader_ids) ? strings(p.leader_ids) : strings(p.leader_id),
+    co_leader_ids: Array.isArray(p.co_leader_ids) ? strings(p.co_leader_ids) : strings(p.co_leader_id, p.co_leader2_id),
+    leaders: Array.isArray(p.leaders) ? strings(p.leaders) : strings(p.leader),
+    co_leaders: Array.isArray(p.co_leaders) ? strings(p.co_leaders) : strings(p.co_leader, p.co_leader2),
+    games: Array.isArray(p.games) ? (p.games as unknown[]).filter(isObject) : [],
+  };
+}
+
 /** An event's plans, one per day (Day 1 first). */
 export function parseDayPlans(e: PlanSource): DayPlan[] {
-  if (Array.isArray(e.day_plans) && e.day_plans.length) {
-    return e.day_plans.filter(isObject).map((p) => ({
-      leader_id: (p.leader_id as string | null) ?? null,
-      co_leader_id: (p.co_leader_id as string | null) ?? null,
-      co_leader2_id: (p.co_leader2_id as string | null) ?? null,
-      leader: (p.leader as string | null) ?? null,
-      co_leader: (p.co_leader as string | null) ?? null,
-      co_leader2: (p.co_leader2 as string | null) ?? null,
-      games: Array.isArray(p.games) ? (p.games.filter(isObject) as EventGame[]) : [],
-    }));
-  }
-  const games = Array.isArray(e.games) ? (e.games.filter(isObject) as EventGame[]) : [];
-  if (e.leader || e.co_leader || games.length) return [{ leader: e.leader ?? null, co_leader: e.co_leader ?? null, games }];
+  if (Array.isArray(e.day_plans) && e.day_plans.length) return e.day_plans.filter(isObject).map(toPlan);
+  const games = Array.isArray(e.games) ? (e.games as unknown[]).filter(isObject) : [];
+  if (e.leader || e.co_leader || games.length) return [toPlan({ leader: e.leader, co_leader: e.co_leader, games })];
   return [];
 }
 
-/** Whether this account is the day's leader or co-leader. */
-export const leadsDay = (p: DayPlan | undefined, userId: string | undefined) =>
-  Boolean(userId && p && [p.leader_id, p.co_leader_id, p.co_leader2_id].includes(userId));
+/** An empty plan (day with nothing assigned yet). */
+export const emptyDayPlan = (): DayPlan => ({ leader_ids: [], co_leader_ids: [], leaders: [], co_leaders: [], games: [] });
 
-/** The day's co-leaders' names, e.g. "Mina, Peter" ('' when none). */
-export const coLeaders = (p: DayPlan | undefined) => [p?.co_leader, p?.co_leader2].filter(Boolean).join(', ');
+/** Whether this team member is one of the day's leaders or co-leaders. */
+export const leadsDay = (p: DayPlan | undefined, memberId: string | undefined) =>
+  Boolean(memberId && p && (p.leader_ids.includes(memberId) || p.co_leader_ids.includes(memberId)));
+
+/** "Mina, Peter" ('' when none). */
+export const names = (list: string[] | undefined) => (list ?? []).join(', ');
 
 /** Whether a day's plan has anything filled in. */
-export const dayPlanFilled = (p: DayPlan) => Boolean(p.leader || p.co_leader || p.co_leader2 || p.games.length);
+export const dayPlanFilled = (p: DayPlan) => Boolean(p.leaders.length || p.co_leaders.length || p.games.length);

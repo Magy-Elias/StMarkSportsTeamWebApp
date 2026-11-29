@@ -1,6 +1,9 @@
 import { notFound } from 'next/navigation';
 import EventForm from '@/components/EventForm';
-import { FORM1_FIELDS } from '@/components/form1Fields';
+import { CATEGORY_FIELD, FORM1_FIELDS } from '@/components/form1Fields';
+
+// The registration fields plus the category (admin only).
+const EDIT_FIELDS = [CATEGORY_FIELD, ...FORM1_FIELDS];
 import { createClient } from '@/lib/supabase/server';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
@@ -15,7 +18,7 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
 
   const { data, error } = await supabase
     .from('events')
-    .select(FORM1_FIELDS.map((f) => f.name).join(', '))
+    .select(EDIT_FIELDS.map((f) => f.name).join(', '))
     .eq('id', id)
     .maybeSingle();
 
@@ -24,7 +27,7 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
 
   const row = data as unknown as Record<string, unknown>;
   const initialValues = Object.fromEntries(
-    FORM1_FIELDS.map((f) => {
+    EDIT_FIELDS.map((f) => {
       const v = row[f.name];
       if (v == null) return [f.name, ''];
       return [f.name, typeof v === 'object' ? JSON.stringify(v) : String(v)];
@@ -34,7 +37,7 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
   return (
     <EventForm
       title="تعديل الحدث"
-      fields={FORM1_FIELDS}
+      fields={EDIT_FIELDS}
       dir="rtl"
       submitLabel="Save changes"
       eventId={id}

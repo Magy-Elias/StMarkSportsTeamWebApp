@@ -21,6 +21,8 @@ export type Field = {
   type?: FieldType;
   required?: boolean;
   options?: string[];
+  /** Select fields: text shown for each option value (defaults to the value). */
+  optionLabels?: Record<string, string>;
   min?: number;
   suffix?: string;
   /** Date fields: earliest allowed date is today + this many days. */
@@ -377,7 +379,7 @@ export default function EventForm({
               <select name={f.name} value={values[f.name]} onChange={onChange} required={f.required}>
                 <option value="">Select…</option>
                 {(f.options ?? []).map((o) => (
-                  <option key={o} value={o}>{o}</option>
+                  <option key={o} value={o}>{f.optionLabels?.[o] ?? o}</option>
                 ))}
               </select>
             ) : (

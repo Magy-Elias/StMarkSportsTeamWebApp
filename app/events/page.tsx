@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { formatRange, orderedTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
-import { coLeaders, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
+import { names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
+import { CONFERENCE_COLUMNS, conferenceOf, type Conference } from '@/lib/conferences';
 import EventsDateFilter from '@/components/EventsDateFilter';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
@@ -33,6 +34,7 @@ type Row = {
   email?: string | null;
   schedule?: unknown;
   day_plans?: unknown;
+  category?: string | null;
   leader?: string | null;
   co_leader?: string | null;
   games?: unknown;
@@ -79,11 +81,15 @@ export default async function EventsPage({
   const { data, error } = await supabase
     .from('events')
     .select(
-      'id, title, event_date, status, location, responsible_person, phone, email, schedule, day_plans, leader, co_leader, games, decline_reason, declined_at',
+      'id, title, event_date, status, location, responsible_person, phone, email, schedule, day_plans, category, leader, co_leader, games, decline_reason, declined_at',
     )
     // "completed" in older rows also means approved.
     .in('status', ['approved', 'completed', 'declined'])
     .order('event_date', { ascending: true });
+
+  // Conferences, to show which one a Conference event belongs to.
+  const { data: conferenceRows } = await supabase.from('conferences').select(CONFERENCE_COLUMNS);
+  const conferences = (conferenceRows ?? []) as Conference[];
 
   const rows = (data ?? []) as Row[];
   const today = teamToday();
@@ -187,8 +193,8 @@ export default async function EventsPage({
               <thead>
                 <tr>
                   <th scope="col">Event</th>
-                  <th scope="col">Leader</th>
-                  <th scope="col">Co-Leader</th>
+                  <th scope="col">Leaders</th>
+                  <th scope="col">Co-Leaders</th>
                   <th scope="col">Games&apos; Leaders</th>
                 </tr>
               </thead>
@@ -201,8 +207,8 @@ export default async function EventsPage({
                         <Link href={`/events/${event.id}`} dir="auto">{event.title}</Link>
                         {day?.title && <span className="leaders-sub" dir="auto">{day.title}</span>}
                       </td>
-                      <td data-label="Leader" dir="auto">{plan?.leader || <span className="muted">—</span>}</td>
-                      <td data-label="Co-Leader" dir="auto">{coLeaders(plan) || <span className="muted">—</span>}</td>
+                      <td data-label="Leaders" dir="auto">{names(plan?.leaders) || <span className="muted">—</span>}</td>
+                      <td data-label="Co-Leaders" dir="auto">{names(plan?.co_leaders) || <span className="muted">—</span>}</td>
                       <td data-label="Games' Leaders">
                         {games.length ? (
                           <ul className="leaders-games">
@@ -254,6 +260,11 @@ export default async function EventsPage({
                     <span className="status-badge completed"><CheckIcon size={14} /> Completed</span>
                   ) : (
                     <span className="status-badge approved"><CheckIcon size={14} /> Approved</span>
+                  )}
+                  {ev.category === 'conference' && (
+                    <span className="status-badge category">
+                      Conference{conferenceOf(ev, conferences) ? ` · ${conferenceOf(ev, conferences)!.name}` : ''}
+                    </span>
                   )}
                   {!isDeclined && (
                     <span className={`status-badge ${planned ? 'completed' : 'pending'}`}>

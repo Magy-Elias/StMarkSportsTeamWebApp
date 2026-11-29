@@ -6,30 +6,36 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import EventDetailsTable, { EVENT_DETAILS_COLUMNS, type EventDetails } from '@/components/EventDetailsTable';
 import { useIsAdmin, useViewer } from '@/components/ViewerProvider';
-import { coLeaders, DAY_PLAN_COLUMNS, leadsDay, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
+import { DAY_PLAN_COLUMNS, emptyDayPlan, leadsDay, MAX_CO_LEADERS, MAX_LEADERS, names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
+import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import { formatRange, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
 import { EditIcon, MailIcon, TrashIcon } from '@/components/icons';
 import { sendAssignmentEmails, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
 
 // Flow:
-//   1. The admin assigns each day's Leader and Co-Leader (from the team list).
-//   2. That day's leader / co-leader (or the admin) adds the games: game
+//   1. The admin (or, for Conference events, the conference leader) assigns
+//      each day's 1–2 leaders and up to 2 co-leaders (from the team list).
+//   2. Those leaders / co-leaders (or the admin / conference leader) add the
+//      games: game
 //      leader, name, description and tools.
 // Everyone else sees the plan read-only. The database enforces the same rules
 // (assign_day_leaders / save_day_games in the roles migration).
 
 /** `saved` is UI-only: a saved game shows as a card, an unsaved one as its form. */
 type GameForm = { leader: string; name: string; description: string; tools: string; saved: boolean };
-type Member = { id: string; name: string };
-/** Admin's dropdown choices for a day (account ids, '' = not assigned). */
-type Picks = { leader: string; co_leader: string; co_leader2: string };
-const PICK_FIELDS = [
-  { key: 'leader', label: 'Leader' },
-  { key: 'co_leader', label: 'Co-Leader 1' },
-  { key: 'co_leader2', label: 'Co-Leader 2' },
+type Member = { id: string; name: string; role: string };
+/** Dropdown choices for a day (team member ids, '' = not picked yet). */
+type Picks = { leaders: string[]; co_leaders: string[] };
+const GROUPS = [
+  { key: 'leaders', label: 'Leader', plural: 'Leaders', max: MAX_LEADERS, hint: '1–2, at least one' },
+  { key: 'co_leaders', label: 'Co-Leader', plural: 'Co-Leaders', max: MAX_CO_LEADERS, hint: 'up to 2, optional' },
 ] as const;
-const savedPicks = (p: DayPlan): Picks => ({ leader: p.leader_id ?? '', co_leader: p.co_leader_id ?? '', co_leader2: p.co_leader2_id ?? '' });
+const savedPicks = (p: DayPlan): Picks => ({
+  leaders: p.leader_ids.length ? [...p.leader_ids] : [''],
+  co_leaders: p.co_leader_ids.length ? [...p.co_leader_ids] : [''],
+});
+const picked = (list: string[]) => list.filter(Boolean);
 
 const emptyGame = (): GameForm => ({ leader: '', name: '', description: '', tools: '', saved: false });
 const isEmptyGame = (g: GameForm) => [g.leader, g.name, g.description, g.tools].every((v) => v.trim() === '');
@@ -85,7 +91,7 @@ function AssignEmailNote({ result }: { result: AssignmentEmailsResult | 'sending
   );
 }
 
-type EventOption = { id: string; title: string; event_date: string; day_plans?: unknown };
+type EventOption = { id: string; title: string; event_date: string; day_plans?: unknown; category?: string | null; schedule?: unknown };
 
 function EventManagementContent() {
   const searchParams = useSearchParams();
@@ -100,6 +106,10 @@ function EventManagementContent() {
   // Admin: leader / co-leader picked in the dropdowns, per day (not saved yet).
   const [picks, setPicks] = useState<Picks[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [conferences, setConferences] = useState<Conference[]>([]);
+  // Can assign leaders and edit every day's games: the admin, or the leader of
+  // the selected event's conference (checked by the database).
+  const [manage, setManage] = useState(false);
   // Admin: result of the "you've been assigned" emails, per day.
   const [assignEmails, setAssignEmails] = useState<Record<number, AssignmentEmailsResult | 'sending'>>({});
   // The selected event's Event Registration details, shown read-only above the plan.
@@ -112,7 +122,7 @@ function EventManagementContent() {
   useEffect(() => {
     supabase
       .from('events')
-      .select('id, title, event_date, day_plans')
+      .select('id, title, event_date, day_plans, category, schedule')
       .order('event_date', { ascending: false })
       .then(({ data, error }) => {
         if (error) setStatus({ state: 'error', message: error.message });
@@ -120,16 +130,20 @@ function EventManagementContent() {
       });
   }, []);
 
-  // Admin: team members (user role) who can be leaders.
+  // Conferences (who leads which), and the team list for the leader dropdowns.
   useEffect(() => {
-    if (!admin) return;
+    supabase
+      .from('conferences')
+      .select(CONFERENCE_COLUMNS)
+      .then(({ data }) => setConferences((data ?? []) as Conference[]));
     supabase
       .from('users')
-      .select('id, full_name, email')
-      .eq('role', 'user')
+      .select('id, full_name, email, role')
       .order('full_name')
-      .then(({ data }) => setMembers((data ?? []).map((p) => ({ id: p.id, name: p.full_name || p.email }))));
-  }, [admin]);
+      .then(({ data }) =>
+        setMembers((data ?? []).map((p) => ({ id: p.id, name: p.full_name || p.email, role: p.role }))),
+      );
+  }, []);
 
   const load = (id: string) =>
     supabase
@@ -137,27 +151,34 @@ function EventManagementContent() {
       .select(`${DAY_PLAN_COLUMNS}, ${EVENT_DETAILS_COLUMNS}`)
       .eq('id', id)
       .maybeSingle()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (error) return setStatus({ state: 'error', message: error.message });
         if (!data) return setStatus({ state: 'error', message: 'Event not found.' });
+        const { data: canManage } = await supabase.rpc('can_manage_event', { p_event_id: id });
+        const managing = admin || canManage === true;
+        setManage(managing);
         setDetails(data);
         const plans = parseDayPlans(data);
         const dayCount = Math.max(parseSchedule(data.schedule).length, 1);
-        const days = Array.from({ length: dayCount }, (_, i) => plans[i] ?? { games: [] });
+        const days = Array.from({ length: dayCount }, (_, i) => plans[i] ?? emptyDayPlan());
         setSaved(days);
-        setGames(days.map((p) => toGameForms(p, admin || leadsDay(p, viewer?.id))));
+        setGames(days.map((p) => toGameForms(p, managing || leadsDay(p, viewer?.id))));
         setPicks(days.map(savedPicks));
       });
 
   useEffect(() => {
     setDetails(null);
+    setManage(false);
     setSaved([]);
     setGames([]);
     if (eventId) void load(eventId);
   }, [eventId, admin, viewer?.id]);
 
   const days = parseSchedule(details?.schedule);
-  const canEdit = (d: number) => admin || leadsDay(saved[d], viewer?.id);
+  const canEdit = (d: number) => manage || leadsDay(saved[d], viewer?.id);
+  const selected = events.find((ev) => ev.id === eventId);
+  const conference = selected ? conferenceOf(selected, conferences) : undefined;
+  const conferenceLeader = conference ? members.find((m) => m.id === conference.leader_id)?.name : undefined;
   const editableDays = saved.map((_, d) => d).filter(canEdit);
 
   const setGameField = (d: number, i: number, key: keyof GameForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -192,49 +213,47 @@ function EventManagementContent() {
     void persistDay(d, games[d].filter((_, j) => j !== i));
   };
 
-  /** Admin: save the day's leader and co-leader. */
+  /** Change one day's dropdowns. */
+  const updatePicks = (d: number, change: (p: Picks) => Picks) => setPicks((all) => all.map((p, j) => (j === d ? change(p) : p)));
+
+  /** Admin / conference leader: save the day's leaders (1–2) and co-leaders (up to 2). */
   const saveLeaders = async (d: number) => {
-    const { leader, co_leader, co_leader2 } = picks[d];
-    const chosen = [leader, co_leader, co_leader2].filter(Boolean);
-    if (new Set(chosen).size !== chosen.length) {
-      return setStatus({ state: 'error', message: 'The leader and co-leaders must be different people.' });
+    const leaders = picked(picks[d].leaders);
+    const coLeaders = picked(picks[d].co_leaders);
+    if (!leaders.length) return setStatus({ state: 'error', message: 'Choose at least one leader.' });
+    const everyone = [...leaders, ...coLeaders];
+    if (new Set(everyone).size !== everyone.length) {
+      return setStatus({ state: 'error', message: 'Each person can only be chosen once.' });
     }
     setStatus({ state: 'saving', message: null });
     const { error } = await supabase.rpc('assign_day_leaders', {
       p_event_id: eventId,
       p_day: d,
-      p_leader: leader || null,
-      p_co_leader: co_leader || null,
-      p_co_leader2: co_leader2 || null,
+      p_leaders: leaders,
+      p_co_leaders: coLeaders,
     });
     if (error) return setStatus({ state: 'error', message: error.message });
     // Email whoever is new in a role (not people who kept the same role).
-    const before = savedPicks(saved[d]);
-    const newlyAssigned = PICK_FIELDS.map(({ key }) => picks[d][key]).filter(
-      (id, k) => id && id !== before[PICK_FIELDS[k].key],
-    );
+    const before = saved[d];
+    const newlyAssigned = [
+      ...leaders.filter((id) => !before.leader_ids.includes(id)),
+      ...coLeaders.filter((id) => !before.co_leader_ids.includes(id)),
+    ];
     if (newlyAssigned.length) {
       setAssignEmails((all) => ({ ...all, [d]: 'sending' }));
       void sendAssignmentEmails(eventId, d, newlyAssigned).then((result) =>
         setAssignEmails((all) => ({ ...all, [d]: result })),
       );
     }
-    const name = (id: string) => members.find((m) => m.id === id)?.name ?? null;
+    const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? '';
     setSaved((all) =>
       all.map((p, j) =>
         j === d
-          ? {
-              ...p,
-              leader_id: leader || null,
-              co_leader_id: co_leader || null,
-              co_leader2_id: co_leader2 || null,
-              leader: name(leader),
-              co_leader: name(co_leader),
-              co_leader2: name(co_leader2),
-            }
+          ? { ...p, leader_ids: leaders, co_leader_ids: coLeaders, leaders: leaders.map(nameOf), co_leaders: coLeaders.map(nameOf) }
           : p,
       ),
     );
+    setPicks((all) => all.map((p, j) => (j === d ? { leaders, co_leaders: coLeaders.length ? coLeaders : [''] } : p)));
     setStatus({ state: 'saved', message: null });
   };
 
@@ -257,14 +276,17 @@ function EventManagementContent() {
   };
 
   const leadsEvent = (ev: EventOption) => parseDayPlans(ev).some((p) => leadsDay(p, viewer?.id));
+  const myConferenceEvent = (ev: EventOption) => Boolean(viewer?.id && conferenceOf(ev, conferences)?.leader_id === viewer.id);
+  const eventMark = (ev: EventOption) =>
+    admin ? '' : myConferenceEvent(ev) ? ' ★ (your conference)' : leadsEvent(ev) ? ' ★ (you lead)' : '';
 
   return (
     <section className="card card-wide">
       <h1>One 99 Event Management</h1>
       <p className="muted em-intro">
         {admin
-          ? 'Assign each day’s leader and co-leader. They (and you) can then add the games.'
-          : 'You can add games on the event days where you are the leader or co-leader.'}
+          ? 'Assign each day’s leaders and co-leaders. They (and you) can then add the games.'
+          : 'You can add games on the event days where you are a leader or co-leader, and on every event of a conference you lead.'}
       </p>
       <form onSubmit={onSubmit} className="form">
         <label>
@@ -279,7 +301,7 @@ function EventManagementContent() {
             <option value="">Select an event…</option>
             {events.map((ev) => (
               <option key={ev.id} value={ev.id}>
-                {ev.event_date} · {ev.title}{!admin && leadsEvent(ev) ? ' ★ (you lead)' : ''}
+                {ev.event_date} · {ev.title}{eventMark(ev)}
               </option>
             ))}
           </select>
@@ -288,50 +310,101 @@ function EventManagementContent() {
         {eventId && details && (
           <>
             <EventDetailsTable event={details} />
+            {selected?.category === 'conference' && (
+              <p className="conference-note">
+                <strong>Conference</strong>
+                {conference ? (
+                  <>
+                    {' '}· <Link href="/conferences">{conference.name}</Link> ({formatConferenceDates(conference)}) · Conference leader:{' '}
+                    <strong>{conferenceLeader ?? 'Not assigned'}</strong>
+                  </>
+                ) : (
+                  <span className="muted"> · not inside any conference’s dates yet</span>
+                )}
+              </p>
+            )}
             {saved.map((plan, d) => {
               const editable = canEdit(d);
               const list = games[d] ?? [];
               const pick = picks[d] ?? savedPicks(plan);
-              const before = savedPicks(plan);
-              const leadersChanged = PICK_FIELDS.some(({ key }) => pick[key] !== before[key]);
+              const leadersChanged =
+                picked(pick.leaders).join() !== plan.leader_ids.join() || picked(pick.co_leaders).join() !== plan.co_leader_ids.join();
+              const chosen = [...pick.leaders, ...pick.co_leaders];
               return (
                 <section key={d} className="day-plan">
                   {saved.length > 1 && <h2 className="day-plan-title">{dayHeading(d, days[d])}</h2>}
 
-                  {admin ? (
+                  {manage ? (
                     <div className="leaders-assign">
-                      {PICK_FIELDS.map(({ key, label }) => (
-                        <label key={key}>
-                          <span>{label}{key === 'co_leader2' && <small className="optional"> (optional)</small>}</span>
-                          <select
-                            value={pick[key]}
-                            onChange={(e) => setPicks((all) => all.map((p, j) => (j === d ? { ...p, [key]: e.target.value } : p)))}
-                          >
-                            <option value="">Not assigned</option>
-                            {members.map((m) => (
-                              <option key={m.id} value={m.id}>{m.name}</option>
-                            ))}
-                          </select>
-                        </label>
+                      {GROUPS.map(({ key, label, plural, max, hint }) => (
+                        <fieldset key={key} className="leaders-group">
+                          <legend>
+                            {plural} <small className="optional">({hint})</small>
+                          </legend>
+                          {pick[key].map((id, k) => (
+                            <div key={k} className="leaders-pick">
+                              <select
+                                aria-label={`${label} ${k + 1}`}
+                                value={id}
+                                onChange={(e) =>
+                                  updatePicks(d, (p) => ({ ...p, [key]: p[key].map((x, m) => (m === k ? e.target.value : x)) }))
+                                }
+                              >
+                                <option value="">{key === 'leaders' ? `Choose leader ${k + 1}…` : 'No co-leader'}</option>
+                                {/* Leaders come from the team list (user role); people already chosen for this day are left out. */}
+                                {members
+                                  .filter((m) => m.role === 'user' && (m.id === id || !chosen.includes(m.id)))
+                                  .map((m) => (
+                                    <option key={m.id} value={m.id}>{m.name}</option>
+                                  ))}
+                              </select>
+                              {pick[key].length > 1 && (
+                                <button
+                                  type="button"
+                                  className="icon-btn danger"
+                                  onClick={() => updatePicks(d, (p) => ({ ...p, [key]: p[key].filter((_, m) => m !== k) }))}
+                                  aria-label={`Remove ${label.toLowerCase()} ${k + 1}`}
+                                  title="Remove"
+                                >
+                                  <TrashIcon size={18} />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                          {pick[key].length < max && (
+                            <button
+                              type="button"
+                              className="link leaders-add"
+                              onClick={() => updatePicks(d, (p) => ({ ...p, [key]: [...p[key], ''] }))}
+                            >
+                              + Add {label.toLowerCase()}
+                            </button>
+                          )}
+                        </fieldset>
                       ))}
                       <button
                         type="button"
                         className="leaders-save"
                         onClick={() => void saveLeaders(d)}
-                        disabled={!leadersChanged || status.state === 'saving'}
+                        disabled={!leadersChanged || picked(pick.leaders).length === 0 || status.state === 'saving'}
                       >
                         Save leaders
                       </button>
                       {/* Older events: names typed in before leaders were accounts. */}
-                      {((plan.leader && !plan.leader_id) || (plan.co_leader && !plan.co_leader_id)) && (
+                      {((plan.leaders.length > 0 && !plan.leader_ids.length) || (plan.co_leaders.length > 0 && !plan.co_leader_ids.length)) && (
                         <p className="field-hint leaders-legacy">
-                          Previously written: {[plan.leader && `Leader ${plan.leader}`, plan.co_leader && `Co-Leader ${plan.co_leader}`]
+                          Previously written:{' '}
+                          {[
+                            !plan.leader_ids.length && plan.leaders.length > 0 && `Leader ${names(plan.leaders)}`,
+                            !plan.co_leader_ids.length && plan.co_leaders.length > 0 && `Co-Leader ${names(plan.co_leaders)}`,
+                          ]
                             .filter(Boolean)
-                            .join(' · ')}. Pick their accounts above.
+                            .join(' · ')}
+                          . Pick their accounts above.
                         </p>
                       )}
                       {assignEmails[d] && <AssignEmailNote result={assignEmails[d]} />}
-                      {members.length === 0 && (
+                      {!members.some((m) => m.role === 'user') && (
                         <p className="field-hint leaders-legacy">
                           No team members yet. Add them to the <code>users</code> table in Supabase.
                         </p>
@@ -340,18 +413,18 @@ function EventManagementContent() {
                   ) : (
                     <dl className="leaders-view">
                       <div>
-                        <dt>Leader</dt>
-                        <dd>{plan.leader || <span className="muted">Not assigned yet</span>}</dd>
+                        <dt>{plan.leaders.length > 1 ? 'Leaders' : 'Leader'}</dt>
+                        <dd>{names(plan.leaders) || <span className="muted">Not assigned yet</span>}</dd>
                       </div>
                       <div>
-                        <dt>{plan.co_leader && plan.co_leader2 ? 'Co-Leaders' : 'Co-Leader'}</dt>
-                        <dd>{coLeaders(plan) || <span className="muted">Not assigned yet</span>}</dd>
+                        <dt>{plan.co_leaders.length > 1 ? 'Co-Leaders' : 'Co-Leader'}</dt>
+                        <dd>{names(plan.co_leaders) || <span className="muted">None</span>}</dd>
                       </div>
                     </dl>
                   )}
 
                   {!editable && (
-                    <p className="field-hint">Only this day’s leader and co-leader (or the admin) can add or change its games.</p>
+                    <p className="field-hint">Only this day’s leaders and co-leaders (or the admin / conference leader) can add or change its games.</p>
                   )}
 
                   <div className="games-grid">
