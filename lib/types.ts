@@ -30,6 +30,8 @@ export type Event = {
   games_time?: number | null;
   schedule: ScheduleSlot[];
   status: EventStatus;
+  /** 'one_day' (default) or 'conference'; see lib/conferences.ts. */
+  category?: string | null;
   /** Games plan per day (same order as `schedule`); see lib/dayPlans.ts. */
   day_plans?: unknown;
   /** Older events only: one plan for the whole event. */

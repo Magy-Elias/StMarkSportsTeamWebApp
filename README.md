@@ -15,6 +15,11 @@ The interface is in **English**, except Form 1 and the event details, which are 
 Every page requires logging in, except Form 1 and the login screen.
 
 - `/login`: sign in with email and password
+- `/conferences`: conferences (name, first and last day, conference leader). Admin adds / edits them; everyone can view
+
+### Conferences
+Each event has a category: **One day** (default) or **Conference**, set by the admin on the event's Edit page. A Conference event belongs to the conference whose days include its date. The conference leader can assign leaders and co-leaders and edit games on every event of their conference. Each event day has 1–2 leaders (at least one) and up to 2 co-leaders.
+
 ### Roles
 The team list is the `users` table in Supabase: add a row (full name + email, role `user` or `admin`) for each person who may use the website. On the login page they type their email; the first time, they set a password and are signed in straight away.
 

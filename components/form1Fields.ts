@@ -38,6 +38,19 @@ export const FORM1_FIELDS = [
   { name: 'remarks', label: 'ملاحظات', labelEn: 'Remarks', type: 'textarea' as const },
 ] satisfies Field[];
 
+// Edit page only (admin): the event's category. Event Registration doesn't ask;
+// new events are 'One day'. Conference events belong to the conference whose
+// dates they fall in (Conferences page).
+export const CATEGORY_FIELD = {
+  name: 'category',
+  label: 'نوع الحدث',
+  labelEn: 'Category',
+  type: 'select' as const,
+  required: true,
+  options: ['one_day', 'conference'],
+  optionLabels: { one_day: 'One day · يوم واحد', conference: 'Conference · مؤتمر' },
+} satisfies Field;
+
 // People to contact with questions: shown at the bottom of Event Registration
 // and on the "submitted" page.
 export const FORM1_CONTACTS = [

@@ -7,7 +7,8 @@ import GameCard from '@/components/GameCard';
 import { displayStatus } from '@/lib/status';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
-import { coLeaders, dayPlanFilled, parseDayPlans } from '@/lib/dayPlans';
+import { dayPlanFilled, names, parseDayPlans } from '@/lib/dayPlans';
+import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import type { Event } from '@/lib/types';
 
 // Fields shown on the detail page, in order. Add or remove entries here.
@@ -55,6 +56,18 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
     .map((plan, i) => ({ plan, i, day: schedule[i] }))
     .filter(({ plan }) => dayPlanFilled(plan));
   const multiDay = schedule.length > 1 || plans.some(({ i }) => i > 0);
+
+  // Conference events: their conference and its leader.
+  let conference: Conference | undefined;
+  let conferenceLeader = '';
+  if (event.category === 'conference') {
+    const { data: conferenceRows } = await supabase.from('conferences').select(CONFERENCE_COLUMNS);
+    conference = conferenceOf(event, (conferenceRows ?? []));
+    if (conference?.leader_id) {
+      const { data: leader } = await supabase.from('users').select('full_name').eq('id', conference.leader_id).maybeSingle();
+      conferenceLeader = leader?.full_name ?? '';
+    }
+  }
 
   return (
     <article className="card" dir="rtl">
@@ -115,6 +128,19 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
       </dl>
 
       <section dir="ltr" className="plan">
+        {event.category === 'conference' && (
+          <p className="conference-note">
+            <strong>Conference</strong>
+            {conference ? (
+              <>
+                {' '}· <Link href="/conferences">{conference.name}</Link> ({formatConferenceDates(conference)})
+                {conferenceLeader && <> · Conference leader: <strong>{conferenceLeader}</strong></>}
+              </>
+            ) : (
+              <span className="muted"> · not inside any conference’s dates yet</span>
+            )}
+          </p>
+        )}
         <h2>Games plan</h2>
         {plans.length || event.day_details ? (
           <>
@@ -131,8 +157,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                   </h3>
                 )}
                 <dl className="details">
-                  {plan.leader && <div><dt>Leader</dt><dd>{plan.leader}</dd></div>}
-                  {coLeaders(plan) && <div><dt>{plan.co_leader && plan.co_leader2 ? 'Co-Leaders' : 'Co-Leader'}</dt><dd>{coLeaders(plan)}</dd></div>}
+                  {plan.leaders.length > 0 && (
+                    <div><dt>{plan.leaders.length > 1 ? 'Leaders' : 'Leader'}</dt><dd>{names(plan.leaders)}</dd></div>
+                  )}
+                  {plan.co_leaders.length > 0 && (
+                    <div><dt>{plan.co_leaders.length > 1 ? 'Co-Leaders' : 'Co-Leader'}</dt><dd>{names(plan.co_leaders)}</dd></div>
+                  )}
                 </dl>
                 {plan.games.length > 0 && (
                   <div className="games-grid">
