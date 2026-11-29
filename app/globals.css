@@ -1093,21 +1093,26 @@ main { min-height: 100dvh; }
 /* Conferences page, and the conference line on events */
 .status-badge.category { background: #EEF0FF; color: #3B3F9E; }
 .conference-note { margin: 0 0 14px; padding: 10px 14px; border-radius: var(--radius-sm); background: #EEF0FF; color: var(--text); font-size: 0.92rem; }
-.conferences-manager { display: flex; flex-direction: column; gap: 14px; margin-bottom: 26px; }
-.card.conference-form { max-width: none; margin: 0; }
-.conference-form h2 { margin: 0; font-size: 1.1rem; }
-.conference-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.conference-form-actions { display: flex; align-items: center; gap: 14px; }
-.conference-admin-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.conference-admin-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.conference-admin-actions { display: flex; gap: 6px; }
 .conference-list { display: flex; flex-direction: column; gap: 14px; }
 .conference-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; }
+.conference-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .conference-card h2 { margin: 0 0 6px; font-size: 1.15rem; }
-.conference-card .meta-list { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; padding: 0; }
-.conference-card .meta-list span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.conference-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; }
+.conference-meta span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.conference-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* Popups: text boxes, dates and dropdowns, and two fields side by side */
+.modal-body input, .modal-body select {
+  font: inherit; width: 100%; padding: 10px 12px; background: #fff; color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.modal-body input:focus, .modal-body select:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+.modal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .conference-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .conference-events li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border); }
 .conference-events a:first-child { font-weight: 600; text-decoration: none; }
 .conference-manage { margin-left: auto; font-size: 0.88rem; }
-@media (max-width: 640px) { .conference-form-row { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .modal-row { grid-template-columns: 1fr; }
+  .conference-card-head { flex-direction: column; }
+}

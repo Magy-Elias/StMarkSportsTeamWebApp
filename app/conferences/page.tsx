@@ -2,9 +2,9 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
-import ConferencesManager from '@/components/ConferencesManager';
+import { AddConferenceButton, ConferenceCardActions } from '@/components/ConferenceButtons';
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
-import { CalendarIcon, UserIcon } from '@/components/icons';
+import { CalendarIcon, ListIcon, UserIcon } from '@/components/icons';
 
 // Conferences: a name, start and end dates and a conference leader. Every
 // Conference event with a date in that range belongs to it, and the conference
@@ -39,24 +39,32 @@ export default async function ConferencesPage() {
             The conference leader can assign leaders and edit games on all of its events.
           </p>
         </div>
+        {admin && <AddConferenceButton conferences={conferences} members={members} />}
       </header>
 
       {error && <p className="error">Could not load conferences: {error.message}</p>}
 
-      {admin && <ConferencesManager conferences={conferences} members={members} />}
-
       <div className="conference-list">
-        {!error && conferences.length === 0 && <p className="muted">No conferences yet.</p>}
+        {!error && conferences.length === 0 && (
+          <div className="empty-state">
+            <CalendarIcon size={28} />
+            <p>No conferences yet.{admin ? ' Use “+ Add conference” to create one.' : ''}</p>
+          </div>
+        )}
         {conferences.map((c) => {
           const list = (events ?? []).filter((e) => conferenceOf(e, conferences)?.id === c.id);
           return (
             <article key={c.id} className="conference-card">
-              <header>
-                <h2 dir="auto">{c.name}</h2>
-                <p className="meta-list">
-                  <span><CalendarIcon size={16} /> {formatConferenceDates(c)}</span>
-                  <span><UserIcon size={16} /> Conference leader: <strong>{nameOf(c.leader_id) ?? 'Not assigned'}</strong></span>
-                </p>
+              <header className="conference-card-head">
+                <div>
+                  <h2 dir="auto">{c.name}</h2>
+                  <p className="conference-meta">
+                    <span><CalendarIcon size={16} /> {formatConferenceDates(c)}</span>
+                    <span><UserIcon size={16} /> Conference leader: <strong>{nameOf(c.leader_id) ?? 'Not assigned'}</strong></span>
+                    <span><ListIcon size={16} /> {list.length} {list.length === 1 ? 'event' : 'events'}</span>
+                  </p>
+                </div>
+                {admin && <ConferenceCardActions conference={c} conferences={conferences} members={members} />}
               </header>
               {list.length ? (
                 <ul className="conference-events">
