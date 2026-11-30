@@ -4,6 +4,7 @@ import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
 import { AddConferenceButton, ConferenceCardActions } from '@/components/ConferenceButtons';
 import { DAY_PLAN_COLUMNS, parseDayPlans } from '@/lib/dayPlans';
+import { formatRange, parseSchedule } from '@/lib/schedule';
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import { CalendarIcon, ListIcon, UserIcon } from '@/components/icons';
 
@@ -34,9 +35,11 @@ export default async function ConferencesPage() {
     ...new Set(parseDayPlans(e).flatMap((p) => p[key])),
   ];
   const nobody = <span className="muted">—</span>;
+  const shortDate = (iso: string) =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
-    <section className="page">
+    <section className="page page-full">
       <header className="page-header">
         <div>
           <h1>Conferences</h1>
@@ -78,7 +81,7 @@ export default async function ConferencesPage() {
                     <thead>
                       <tr>
                         <th scope="col">Event</th>
-                        <th scope="col">Date</th>
+                        <th scope="col">Dates</th>
                         <th scope="col">Leaders</th>
                         <th scope="col">Co-Leaders</th>
                       </tr>
@@ -93,7 +96,20 @@ export default async function ConferencesPage() {
                               <Link href={`/events/${e.id}`} dir="auto">{e.title}</Link>
                               {e.status === 'pending' && <span className="leaders-sub">Pending</span>}
                             </td>
-                            <td data-label="Date">{e.event_date}</td>
+                            <td data-label="Dates">
+                              {/* Every day of the event, one per line, with its times. */}
+                              {parseSchedule(e.schedule).length ? (
+                                <ul className="conference-days">
+                                  {parseSchedule(e.schedule).map((d, i) => (
+                                    <li key={i}>
+                                      {shortDate(d.date)} <span className="muted" dir="ltr">· {formatRange(d)}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                shortDate(e.event_date)
+                              )}
+                            </td>
                             <td data-label="Leaders" dir="auto">{leaders.length ? leaders.join(', ') : nobody}</td>
                             <td data-label="Co-Leaders" dir="auto">{coLeaders.length ? coLeaders.join(', ') : nobody}</td>
                           </tr>
