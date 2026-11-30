@@ -1168,6 +1168,8 @@ main { min-height: 100dvh; }
 .conference-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 640px) {
   .modal-row { grid-template-columns: 1fr; }
+  /* Phones: an event's dates and times wrap instead of running off the card. */
+  .conference-table td:nth-child(2) { white-space: normal; }
   .conference-card-head { flex-direction: column; }
 }
 
@@ -1199,7 +1201,7 @@ main { min-height: 100dvh; }
   border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: #fff;
 }
 .members-search:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
-.members-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.members-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
 .member-card {
   display: flex; align-items: center; gap: 12px; padding: 14px 16px;
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm);
@@ -1296,6 +1298,4 @@ main { min-height: 100dvh; }
   .ev-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .ev-card { padding: 22px 18px; }
   .ev-facts li { font-size: 0.88rem; padding: 6px 12px; }
-  .ev-hero-top .detail-actions { width: 100%; }
-  .ev-hero-top .detail-actions > .btn { flex: 1; }
 }
