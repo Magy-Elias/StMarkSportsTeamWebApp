@@ -1,8 +1,28 @@
-// An event's dates and times (Form 1 "الوقت المحدد للالعاب"), stored in the
-// `schedule` column as [{ "date": "2026-11-20", "from": "16:30", "to": "18:00" }].
+// An event's sub events (Event Registration "Schedule"), stored in the
+// `schedule` column, one entry per sub event:
+//   [{ "date": "2026-11-20", "title": "Reflection 1",
+//      "times": [{ "from": "16:30", "to": "18:00" }, { "from": "19:00", "to": "20:00" }],
+//      "from": "16:30", "to": "18:00" }]
+// A sub event has one date (two sub events may share a date) and one or more
+// time slots. `from` / `to` repeat the first time slot, for older readers;
+// events saved before time slots only have `from` / `to`.
 // Times are stored as 24-hour "HH:MM" and shown as 12-hour with AM/PM.
 
-export type ScheduleSlot = { date: string; from: string; to: string; title?: string };
+export type TimeRange = { from: string; to: string };
+
+/** One sub event. `times` always has at least one slot once parsed. */
+export type ScheduleSlot = { date: string; from: string; to: string; title?: string; times: TimeRange[] };
+
+const isRange = (v: unknown): v is TimeRange => typeof v === 'object' && v !== null && 'from' in v && 'to' in v;
+
+/** A sub event to save: date, goal and its time slots (`from` / `to` = first slot). */
+export const subEvent = (date: string, title: string, times: TimeRange[]): ScheduleSlot => ({
+  date,
+  title,
+  from: times[0]?.from ?? '',
+  to: times[0]?.to ?? '',
+  times,
+});
 
 const isSlot = (v: unknown): v is ScheduleSlot =>
   typeof v === 'object' && v !== null && 'date' in v && 'from' in v && 'to' in v;
@@ -17,9 +37,14 @@ export function parseSchedule(value: unknown): ScheduleSlot[] {
       raw = [];
     }
   }
-  return Array.isArray(raw)
-    ? raw.filter(isSlot).map((s) => ({ date: String(s.date), from: String(s.from), to: String(s.to), title: String(s.title || '') }))
-    : [];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isSlot).map((s) => {
+    const saved = (s as { times?: unknown }).times;
+    const times = Array.isArray(saved)
+      ? saved.filter(isRange).map((t) => ({ from: String(t.from), to: String(t.to) }))
+      : [];
+    return subEvent(String(s.date), String(s.title || ''), times.length ? times : [{ from: String(s.from), to: String(s.to) }]);
+  });
 }
 
 /** "16:30" -> "4:30 PM" */
@@ -44,6 +69,17 @@ export const formatRange = (s: Pick<ScheduleSlot, 'from' | 'to'>) => {
   const { from, to } = orderedTimes(s);
   return `${formatTime(from)} – ${formatTime(to)}`;
 };
+
+/** A sub event's time slots, earliest first: "4:30 PM – 6:00 PM, 7:00 PM – 8:00 PM". */
+export const formatTimes = (s: Pick<ScheduleSlot, 'times'>) =>
+  sortedTimes(s.times).map(formatRange).join(', ');
+
+/** Time slots in start-time order (see orderedTimes). */
+export const sortedTimes = (times: TimeRange[]) =>
+  [...times].sort((a, b) => orderedTimes(a).from.localeCompare(orderedTimes(b).from));
+
+/** A sub event's earliest start time ("HH:MM"). */
+export const firstStart = (s: Pick<ScheduleSlot, 'times'>) => sortedTimes(s.times).map((t) => orderedTimes(t).from)[0] ?? '';
 
 // ---- Form state ----------------------------------------------------------
 // While someone is filling in Form 1, each time is kept as its three parts so
@@ -122,7 +158,7 @@ export function fromFormSlots(rows: FormSlot[], rules: ScheduleRules = {}): { sc
       return { schedule, error: `${rules.minDateMessage ?? 'تاريخ الموعد لا يمكن أن يكون قبل تاريخ الحدث.'}${n}` };
     }
     if (endsTooEarly(from, to)) return { schedule, error: `وقت النهاية يجب أن يكون بعد وقت البداية${n}.` };
-    schedule.push({ date: row.date, from, to, title: row.title });
+    schedule.push(subEvent(row.date, row.title ?? '', [{ from, to }]));
   }
   return { schedule, error: null };
 }

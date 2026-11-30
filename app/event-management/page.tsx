@@ -8,7 +8,7 @@ import EventDetailsTable, { EVENT_DETAILS_COLUMNS, type EventDetails } from '@/c
 import { useIsAdmin, useViewer } from '@/components/ViewerProvider';
 import { DAY_PLAN_COLUMNS, emptyDayPlan, leadsDay, MAX_CO_LEADERS, MAX_LEADERS, names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
-import { formatRange, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
+import { formatTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
 import { EditIcon, MailIcon, TrashIcon } from '@/components/icons';
 import { sendAssignmentEmails, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
@@ -63,9 +63,9 @@ const toSave = (games: GameForm[]) =>
 const enDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-/** "Day 2 · Reflection 2 · Tue, 15 Dec 2026 · 3:00 PM – 5:00 PM" */
+/** "Sub event 2 · Reflection 2 · Tue, 15 Dec 2026 · 3:00 PM – 5:00 PM, 6:00 PM – 7:00 PM" */
 const dayHeading = (i: number, d?: ScheduleSlot) =>
-  [`Day ${i + 1}`, d?.title, d && enDate(d.date), d && formatRange(d)].filter(Boolean).join(' · ');
+  [`Sub event ${i + 1}`, d?.title, d && enDate(d.date), d && formatTimes(d)].filter(Boolean).join(' · ');
 
 /** "Email sent to …" / "Email not sent: …" under Save leaders. */
 function AssignEmailNote({ result }: { result: AssignmentEmailsResult | 'sending' }) {
@@ -285,8 +285,8 @@ function EventManagementContent() {
       <h1>One 99 Event Management</h1>
       <p className="muted em-intro">
         {admin
-          ? 'Assign each day’s leaders and co-leaders. They (and you) can then add the games.'
-          : 'You can add games on the event days where you are a leader or co-leader, and on every event of a conference you lead.'}
+          ? 'Assign each sub event’s leaders and co-leaders. They (and you) can then add the games.'
+          : 'You can add games on the sub events where you are a leader or co-leader, and on every event of a conference you lead.'}
       </p>
       <form onSubmit={onSubmit} className="form">
         <label>
@@ -424,7 +424,7 @@ function EventManagementContent() {
                   )}
 
                   {!editable && (
-                    <p className="field-hint">Only this day’s leaders and co-leaders (or the admin / conference leader) can add or change its games.</p>
+                    <p className="field-hint">Only this sub event’s leaders and co-leaders (or the admin / conference leader) can add or change its games.</p>
                   )}
 
                   <div className="games-grid">

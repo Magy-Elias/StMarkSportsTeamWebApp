@@ -86,11 +86,21 @@ const time12 = (hhmm: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-type Slot = { date: string; from: string; to: string };
+/** One sub event: a date, its goal and time slots (older events: only from / to). */
+type Range = { from: string; to: string };
+type Slot = { date: string; from: string; to: string; title?: string; times?: Range[] };
 const slotsOf = (schedule: unknown): Slot[] =>
   Array.isArray(schedule)
     ? schedule.filter((s): s is Slot => !!s && typeof s === 'object' && 'date' in s && 'from' in s && 'to' in s)
     : [];
+/** A sub event's time slots: "4:30 PM – 6:00 PM, 7:00 PM – 8:00 PM". */
+const timesOf = (s: Slot) => {
+  const list = Array.isArray(s.times) && s.times.length ? s.times : [{ from: s.from, to: s.to }];
+  return [...list]
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)))
+    .map((t) => `${time12(String(t.from))} – ${time12(String(t.to))}`)
+    .join(', ');
+};
 
 const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== '';
 
@@ -118,12 +128,13 @@ function detailRows(event: StatusEmailEvent): [string, string, string][] {
   }
   if (slots.length) {
     slots.forEach((s, i) => {
-      const label = slots.length > 1 ? `اليوم ${i + 1}` : 'التاريخ والوقت';
-      const times = `${time12(s.from)} – ${time12(s.to)}`;
+      const label = slots.length > 1 ? `الحدث الفرعي ${i + 1}` : 'التاريخ والوقت';
+      const times = timesOf(s);
+      const goal = filled(s.title) ? `${esc(s.title)} — ` : '';
       rows.push([
         label,
-        `${esc(arDate(s.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
-        `${arDate(s.date)} ${times}`,
+        `${goal}${esc(arDate(s.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
+        `${filled(s.title) ? `${s.title} — ` : ''}${arDate(s.date)} ${times}`,
       ]);
     });
   } else {
@@ -357,18 +368,18 @@ function buildAssignmentEmail(
   const roleAr = a.role === 'leader' ? 'قائد الحدث' : 'مساعد قائد الحدث';
   const roleEn = a.role === 'leader' ? 'Leader' : 'Co-Leader';
   const roleArticle = (a.role === 'leader' ? a.leaders : a.coLeaders).length > 1 ? 'a' : 'the';
-  const dayAr = multiDay ? ` (اليوم ${a.dayIndex + 1})` : '';
-  const dayEn = multiDay ? ` (Day ${a.dayIndex + 1})` : '';
+  const dayAr = multiDay ? ` (الحدث الفرعي ${a.dayIndex + 1})` : '';
+  const dayEn = multiDay ? ` (Sub event ${a.dayIndex + 1})` : '';
   const subject = `ONE99 Sports Team | ${roleEn}: ${event.title}${dayEn}`;
 
   // Who leads this day, then the event's details.
   const teamRows: [string, string, string][] = [['دورك', `${roleAr} · <span dir="ltr">${roleEn}</span>`, `${roleAr} (${roleEn})`]];
   if (multiDay && day) {
-    const times = `${time12(day.from)} – ${time12(day.to)}`;
+    const times = timesOf(day);
     teamRows.push([
-      'اليوم',
-      `اليوم ${a.dayIndex + 1}: ${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
-      `اليوم ${a.dayIndex + 1}: ${arDate(day.date)} ${times}`,
+      'الحدث الفرعي',
+      `${a.dayIndex + 1}${filled(day.title) ? ` · ${esc(day.title)}` : ''}: ${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
+      `${a.dayIndex + 1}${filled(day.title) ? ` · ${day.title}` : ''}: ${arDate(day.date)} ${times}`,
     ]);
   }
   if (a.leaders.length) {

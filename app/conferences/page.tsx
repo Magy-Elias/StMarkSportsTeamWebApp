@@ -4,7 +4,7 @@ import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
 import { AddConferenceButton, ConferenceCardActions } from '@/components/ConferenceButtons';
 import { DAY_PLAN_COLUMNS, parseDayPlans } from '@/lib/dayPlans';
-import { formatRange, parseSchedule } from '@/lib/schedule';
+import { formatTimes, parseSchedule } from '@/lib/schedule';
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import { CalendarIcon, ListIcon, UserIcon } from '@/components/icons';
 
@@ -97,12 +97,12 @@ export default async function ConferencesPage() {
                               {e.status === 'pending' && <span className="leaders-sub">Pending</span>}
                             </td>
                             <td data-label="Dates">
-                              {/* Every day of the event, one per line, with its times. */}
+                              {/* Every sub event, one per line, with its time slots. */}
                               {parseSchedule(e.schedule).length ? (
                                 <ul className="conference-days">
                                   {parseSchedule(e.schedule).map((d, i) => (
                                     <li key={i}>
-                                      {shortDate(d.date)} <span className="muted" dir="ltr">· {formatRange(d)}</span>
+                                      {shortDate(d.date)} <span className="muted" dir="ltr">· {formatTimes(d)}</span>
                                     </li>
                                   ))}
                                 </ul>

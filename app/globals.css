@@ -937,6 +937,25 @@ main.no-sidebar { margin-left: 0; }
 .reg-day-pill { background: var(--color-navy); color: #fff; font-weight: 600; font-size: 1.05rem; padding: 6px 16px; border-radius: 999px; }
 .reg-day-error { margin: 0; color: var(--danger); font-weight: 500; font-size: 0.95rem; }
 
+/* A sub event's time slots: numbered From / To rows, × to remove, "+ Add time slot". */
+.reg-slots { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 16px; background: #F5F8FC; }
+.reg-slots-header { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; font-size: 1.05rem; }
+.reg-slot { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 44px; align-items: end; gap: 14px; }
+.reg-slot-n {
+  width: 30px; height: 30px; margin-bottom: 14px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--color-navy); color: #fff; font-size: 0.9rem; font-weight: 700;
+}
+.reg-slot-remove {
+  width: 44px; height: 44px; margin-bottom: 6px; border-radius: 50%; border: 1px solid #F1C4C0; background: #fff;
+  color: var(--danger); font: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.reg-slot-remove:hover { background: var(--danger-tint); }
+.reg-slot-add {
+  align-self: flex-start; font: inherit; font-weight: 600; color: var(--color-navy); cursor: pointer;
+  padding: 10px 18px; border-radius: 999px; border: 1px dashed var(--border-strong); background: #fff;
+}
+.reg-slot-add:hover { background: var(--color-blue-tint); }
+
 .reg-contact { background: #E3EEFD; border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 18px; }
 .reg-contact h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.3rem; color: var(--color-navy); }
 .reg-contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -985,6 +1004,11 @@ main.no-sidebar { margin-left: 0; }
   .reg-days-count-ar { align-self: flex-start; }
   .reg-stepper button { width: 46px; height: 46px; }
   .reg-day { padding: 18px 16px 20px; }
+  .reg-slots { padding: 14px 12px; }
+  .reg-slot { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 8px; }
+  .reg-slot .reg-field input { padding: 12px 8px; }
+  .reg-slot-remove { width: 36px; height: 36px; margin-bottom: 8px; }
+  .reg-slot-n { width: 24px; height: 24px; font-size: 0.8rem; margin-bottom: 14px; }
   .reg-contact { padding: 20px 16px; }
   .reg-submit-bar { padding: 14px 14px 12px; border-radius: 20px 20px 0 0; }
   .reg-submit { padding: 16px; font-size: 1.08rem; }
@@ -1291,6 +1315,8 @@ main { min-height: 100dvh; }
 .ev-day { border: 1px solid var(--border); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; background: #FAFCFF; }
 .ev-day-when { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .ev-day-time { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 500; }
+.ev-day-when > span { display: inline-flex; align-items: center; gap: 6px; }
+.ev-day-times { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ev-day-goal { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--color-blue-tint); font-weight: 600; }
 .ev-day-goal.is-empty { background: transparent; border: 1px dashed var(--border-strong); color: var(--muted); font-weight: 500; }
 

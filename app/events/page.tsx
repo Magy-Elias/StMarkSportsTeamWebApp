@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
-import { formatRange, orderedTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
+import { formatRange, formatTimes, orderedTimes, parseSchedule, type ScheduleSlot, type TimeRange } from '@/lib/schedule';
 import { names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import { CONFERENCE_COLUMNS, conferenceOf, type Conference } from '@/lib/conferences';
 import EventsDateFilter from '@/components/EventsDateFilter';
@@ -45,24 +45,26 @@ type Row = {
 const formatDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-/** One day of an event on the filtered date, with that day's games plan. */
-type Slot = { event: Row; day?: ScheduleSlot; dayIndex: number; plan?: DayPlan };
+/** One time slot of a sub event on the filtered date, with that sub event's games plan. */
+type Slot = { event: Row; day?: ScheduleSlot; dayIndex: number; range?: TimeRange; plan?: DayPlan };
 
 const NO_TIME = 'none';
-const timeKey = (d?: ScheduleSlot) => {
-  if (!d) return NO_TIME;
-  const { from, to } = orderedTimes(d);
+const timeKey = (r?: TimeRange) => {
+  if (!r) return NO_TIME;
+  const { from, to } = orderedTimes(r);
   return `${from}-${to}`;
 };
 const isDate = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
-/** Every day of the given events that falls on `date` (events without dates rows use their main date). */
+/** Every time slot of the given events' sub events on `date` (events without sub events use their main date). */
 function slotsOn(events: Row[], date: string): Slot[] {
   return events.flatMap((event) => {
     const days = parseSchedule(event.schedule);
     const plans = parseDayPlans(event);
     if (!days.length) return event.event_date === date ? [{ event, dayIndex: 0, plan: plans[0] }] : [];
-    return days.flatMap((day, dayIndex) => (day.date === date ? [{ event, day, dayIndex, plan: plans[dayIndex] }] : []));
+    return days.flatMap((day, dayIndex) =>
+      day.date === date ? day.times.map((range) => ({ event, day, dayIndex, range, plan: plans[dayIndex] })) : [],
+    );
   });
 }
 
@@ -113,12 +115,12 @@ export default async function EventsPage({
     .sort((a, b) => (b.declined_at ?? '').localeCompare(a.declined_at ?? ''));
   const slots = date ? slotsOn(tabEvents, date) : [];
   // The times on that date, earliest first, each with its events.
-  const times = [...new Set(slots.map((s) => timeKey(s.day)))].sort((a, b) =>
+  const times = [...new Set(slots.map((s) => timeKey(s.range)))].sort((a, b) =>
     a === NO_TIME ? 1 : b === NO_TIME ? -1 : a.localeCompare(b),
   );
   const selectedTime = time && times.includes(time) ? time : '';
   const timeSlots = slots
-    .filter((s) => timeKey(s.day) === selectedTime)
+    .filter((s) => timeKey(s.range) === selectedTime)
     .sort((a, b) => a.event.title.localeCompare(b.event.title));
   const timeLabel = (key: string) => {
     if (key === NO_TIME) return 'No time set';
@@ -297,7 +299,7 @@ export default async function EventsPage({
                 {days.length ? (
                   days.map((d, i) => (
                     <li key={i}>
-                      <ClockIcon size={16} /> {d.title ? `${d.title} · ` : ''}{formatDate(d.date)} · <span dir="ltr">{formatRange(d)}</span>
+                      <ClockIcon size={16} /> {d.title ? `${d.title} · ` : ''}{formatDate(d.date)} · <span dir="ltr">{formatTimes(d)}</span>
                     </li>
                   ))
                 ) : (

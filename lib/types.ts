@@ -27,8 +27,6 @@ export type Event = {
   event_date: string;
   participants_count?: number | null;
   location?: string | null;
-  /** Older events only; new events use `schedule`. */
-  games_time?: number | null;
   schedule: ScheduleSlot[];
   status: EventStatus;
   /** 'one_day' (default) or 'conference'; see lib/conferences.ts. */

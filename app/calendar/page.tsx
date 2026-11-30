@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { formatTime, orderedTimes, parseSchedule } from '@/lib/schedule';
+import { firstStart, formatTime, parseSchedule } from '@/lib/schedule';
 import { displayStatus, hasGamesPlan, teamToday } from '@/lib/status';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { createClient } from '@/lib/supabase/server';
@@ -49,7 +49,7 @@ export default async function CalendarPage({
     const days = new Set([e.event_date, ...slots.map((s) => s.date)]);
     for (const day of days) {
       if (day < monthStart || day > monthEnd) continue;
-      const from = slots.filter((s) => s.date === day).map((s) => orderedTimes(s).from).sort()[0] ?? '';
+      const from = slots.filter((s) => s.date === day).map(firstStart).sort()[0] ?? '';
       (byDay[day] ??= []).push({ id: e.id, title: e.title, planned, completed, from });
     }
   }
