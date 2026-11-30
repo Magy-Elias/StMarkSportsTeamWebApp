@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
-import { CalendarIcon, ClockIcon, FormIcon, GamesIcon, HomeIcon, ListIcon, LogoutIcon, UsersIcon } from '@/components/icons';
+import { CalendarIcon, ClockIcon, FormIcon, GamesIcon, HomeIcon, ListIcon, LogoutIcon, UsersIcon, BoxIcon, UserIcon } from '@/components/icons';
 import { isAdmin, type Viewer } from '@/lib/roles';
 
 export default function Sidebar({ viewer }: { viewer: Viewer }) {
@@ -24,6 +24,9 @@ export default function Sidebar({ viewer }: { viewer: Viewer }) {
     { href: '/event-registration', label: 'Event Registration', Icon: FormIcon },
     { href: '/event-management', label: 'Event Management', Icon: GamesIcon },
     { href: '/conferences', label: 'Conferences', Icon: UsersIcon },
+    { href: '/members', label: 'Members', Icon: UserIcon },
+    // Admin only for now.
+    ...(admin ? [{ href: '/tools', label: 'Tools', Icon: BoxIcon }] : []),
   ];
 
   // While the mobile menu is open: close it with Escape, and stop the page
@@ -91,7 +94,8 @@ export default function Sidebar({ viewer }: { viewer: Viewer }) {
         </div>
         <nav className="sidebar-nav">
           {nav.map((item) => {
-            const active = pathname === item.href;
+            // Also highlighted on its sub-pages (e.g. /tools/new).
+            const active = pathname === item.href || (item.href !== '/' && pathname.startsWith(`${item.href}/`));
             return (
               <Link
                 key={item.href}
