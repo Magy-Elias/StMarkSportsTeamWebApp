@@ -1,4 +1,4 @@
-import { formatRange, parseSchedule } from '@/lib/schedule';
+import { formatTimes, parseSchedule } from '@/lib/schedule';
 
 /** The Event Registration details of an event (what the table shows). */
 export type EventDetails = {
@@ -47,11 +47,11 @@ export default function EventDetailsTable({ event }: { event: EventDetails }) {
     days.forEach((d, i) => {
       const title = d.title ? `${d.title} — ` : '';
       rows.push({
-        label: days.length > 1 ? `اليوم ${i + 1}` : 'التاريخ والوقت',
+        label: days.length > 1 ? `الحدث الفرعي ${i + 1}` : 'التاريخ والوقت',
         value: (
           <>
             {title}{arDate(d.date)}
-            <span className="event-table-time" dir="ltr">{formatRange(d)}</span>
+            <span className="event-table-time" dir="ltr">{formatTimes(d)}</span>
           </>
         ),
       });

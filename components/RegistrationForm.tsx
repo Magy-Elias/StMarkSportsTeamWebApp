@@ -7,27 +7,32 @@ import { saveErrorMessage } from '@/components/EventForm';
 import { CATEGORY_FIELD, FORM1_CONTACTS, FORM1_FIELDS } from '@/components/form1Fields';
 import { CalendarIcon, ClockIcon, PhoneIcon, SparklesIcon, UserIcon, UsersIcon } from '@/components/icons';
 import { notifyTeamOfSubmission, sendEventUpdatedEmails } from '@/lib/notify';
-import { endsTooEarly, type ScheduleSlot } from '@/lib/schedule';
+import { endsTooEarly, subEvent, type ScheduleSlot, type TimeRange } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase/client';
 
 // Public Event Registration form (/event-registration): three steps (event
-// details, contact person, schedule), a progress bar, and a submit bar that
+// details, contact person, sub events), a progress bar, and a submit bar that
 // stays at the bottom of the screen.
 // The admin's Edit page (/events/[id]/edit) uses the same form with `edit`:
 // it starts filled in, saves changes to the event and emails its leaders.
 
-const MAX_DAYS = 5;
+const MAX_SUB_EVENTS = 5;
+/** Time slots per sub event. */
+const MAX_TIME_SLOTS = 6;
 
 /** Event type (required): see lib/conferences.ts. */
 const CATEGORIES = [
   { value: 'one_day', en: 'One day', ar: 'يوم واحد' },
   { value: 'conference', en: 'Conference', ar: 'مؤتمر' },
 ] as const;
-/** Every day must be at least this many days from today. */
+/** Every sub event must be at least this many days from today. */
 const MIN_DAYS_AHEAD = 14;
 
-export type Day = { date: string; title: string; from: string; to: string };
-const newDay = (): Day => ({ date: '', title: '', from: '15:00', to: '16:00' });
+/** One sub event in the form: a date (two sub events may share one), its goal and 1+ time slots. */
+export type Day = { date: string; title: string; times: TimeRange[] };
+const newSlot = (): TimeRange => ({ from: '15:00', to: '16:00' });
+const newDay = (): Day => ({ date: '', title: '', times: [newSlot()] });
+const toSchedule = (days: Day[]): ScheduleSlot[] => days.map((d) => subEvent(d.date, d.title.trim(), d.times));
 
 const EMPTY = {
   /** 'one_day' or 'conference' (required, no default). */
@@ -62,13 +67,15 @@ const daysFromToday = (n: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-/** A day's problem (English · Arabic), or null. Empty fields aren't problems, just not done yet. */
+const slotTooEarly = (t: TimeRange) => Boolean(t.from && t.to && endsTooEarly(t.from, t.to));
+
+/** A sub event's problem (English · Arabic), or null. Empty fields aren't problems, just not done yet. */
 function dayError(d: Day, minDate: string, allowed: string[] = []): string | null {
   // When editing, the event's own dates stay allowed even if they're now close.
   if (d.date && minDate && d.date < minDate && !allowed.includes(d.date)) {
     return 'Events must be at least 2 weeks from today. · لا يمكن أن يكون موعد الحدث قبل مرور أسبوعين من اليوم.';
   }
-  if (d.from && d.to && endsTooEarly(d.from, d.to)) {
+  if (d.times.some(slotTooEarly)) {
     return 'The end time must be after the start time. · وقت النهاية يجب أن يكون بعد وقت البداية.';
   }
   return null;
@@ -133,7 +140,7 @@ function Step({
 export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
   const router = useRouter();
   const [values, setValues] = useState<Values>(edit?.values ?? EMPTY);
-  const [days, setDays] = useState<Day[]>(edit?.days.length ? edit.days.slice(0, MAX_DAYS) : [newDay()]);
+  const [days, setDays] = useState<Day[]>(edit?.days.length ? edit.days.slice(0, MAX_SUB_EVENTS) : [newDay()]);
   const allowedDates = edit?.days.map((d) => d.date).filter(Boolean) ?? [];
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -144,8 +151,14 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
   const set = (key: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
 
-  const setDay = (i: number, key: keyof Day) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const setDay = (i: number, key: 'date' | 'title') => (e: React.ChangeEvent<HTMLInputElement>) =>
     setDays((all) => all.map((d, j) => (j === i ? { ...d, [key]: e.target.value } : d)));
+
+  /** Change, add or remove one of a sub event's time slots. */
+  const setTimes = (i: number, change: (times: TimeRange[]) => TimeRange[]) =>
+    setDays((all) => all.map((d, j) => (j === i ? { ...d, times: change(d.times) } : d)));
+  const setSlot = (i: number, k: number, key: keyof TimeRange) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setTimes(i, (times) => times.map((t, n) => (n === k ? { ...t, [key]: e.target.value } : t)));
 
   const setDayCount = (n: number) =>
     setDays((all) => {
@@ -171,8 +184,10 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
       done: filled(values.responsible_person) && filled(values.phone) && isEmail(values.email),
     },
     {
-      label: 'schedule',
-      done: days.every((d) => d.date && filled(d.title) && d.from && d.to && !dayError(d, minDate, allowedDates)),
+      label: 'sub events',
+      done: days.every(
+        (d) => d.date && filled(d.title) && d.times.length && d.times.every((t) => t.from && t.to) && !dayError(d, minDate, allowedDates),
+      ),
     },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -185,7 +200,7 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
     setSaving(true);
     setSaveError(null);
 
-    const schedule: ScheduleSlot[] = days.map((d) => ({ date: d.date, from: d.from, to: d.to, title: d.title.trim() }));
+    const schedule = toSchedule(days);
     const clean = (v: string) => (filled(v) ? v.trim() : null);
     const fields = {
       category: values.category,
@@ -199,8 +214,8 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
       email: clean(values.email),
       remarks: clean(values.remarks),
       schedule,
-      // The event's main date (calendar, sorting, duplicate check) is Day 1's date.
-      event_date: schedule[0].date,
+      // The event's main date (calendar, sorting, duplicate check) is its earliest sub event's date.
+      event_date: schedule.map((d) => d.date).sort()[0],
     };
 
     if (edit) {
@@ -215,7 +230,7 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
       const before: Record<string, unknown> = {
         ...edit.values,
         participants_count: Number(edit.values.participants_count),
-        schedule: edit.days.map((d) => ({ date: d.date, from: d.from, to: d.to, title: d.title.trim() })),
+        schedule: toSchedule(edit.days),
       };
       const norm = (v: unknown) => (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '').trim());
       const changes = Object.keys(FIELD_LABELS)
@@ -363,18 +378,23 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
           </div>
         </Step>
 
-        <Step n={3} icon={<CalendarIcon size={22} />} en="Schedule" ar="الوقت المحدد للألعاب">
+        <Step n={3} icon={<CalendarIcon size={22} />} en="Sub events" ar="الأحداث الفرعية">
           <div className="reg-days-count">
             <div>
-              <span className="reg-days-count-en">How many days?</span>
-              <span dir="rtl" lang="ar" className="reg-days-count-ar">عدد أيام الحدث</span>
+              <span className="reg-days-count-en">How many sub events?</span>
+              <span dir="rtl" lang="ar" className="reg-days-count-ar">عدد الأحداث الفرعية</span>
             </div>
             <div className="reg-stepper">
-              <button type="button" onClick={() => setDayCount(days.length - 1)} disabled={days.length <= 1} aria-label="One day fewer">
+              <button type="button" onClick={() => setDayCount(days.length - 1)} disabled={days.length <= 1} aria-label="One sub event fewer">
                 −
               </button>
-              <output aria-live="polite" aria-label="Number of days">{days.length}</output>
-              <button type="button" onClick={() => setDayCount(days.length + 1)} disabled={days.length >= MAX_DAYS} aria-label="One more day">
+              <output aria-live="polite" aria-label="Number of sub events">{days.length}</output>
+              <button
+                type="button"
+                onClick={() => setDayCount(days.length + 1)}
+                disabled={days.length >= MAX_SUB_EVENTS}
+                aria-label="One more sub event"
+              >
                 +
               </button>
             </div>
@@ -382,7 +402,7 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
           <p className="reg-note">
             <ClockIcon size={18} />
             <span>
-              Events must be at least 2 weeks from today.{' '}
+              Events must be at least 2 weeks from today. Two sub events can be on the same date.{' '}
               <span dir="rtl" lang="ar">· لا يمكن أن يكون موعد الحدث قبل مرور أسبوعين</span>
             </span>
           </p>
@@ -390,12 +410,15 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
             const error = dayError(d, minDate, allowedDates);
             return (
               <fieldset key={i} className="reg-day">
-                <legend className="sr-only">Day {i + 1}</legend>
+                <legend className="sr-only">Sub event {i + 1}</legend>
                 <div className="reg-day-header">
-                  <span className="reg-day-pill">Day {i + 1}</span>
-                  <span dir="rtl" lang="ar" className="reg-label-ar">اليوم {i + 1}</span>
+                  <span className="reg-day-pill">Sub event {i + 1}</span>
+                  <span dir="rtl" lang="ar" className="reg-label-ar">الحدث الفرعي {i + 1}</span>
                 </div>
                 <div className="reg-grid">
+                  <Field en="Goal" ar="الهدف" required>
+                    <input value={d.title} onChange={setDay(i, 'title')} placeholder="e.g. Reflection 1" required />
+                  </Field>
                   <Field en="Date" ar="التاريخ" required>
                     <input
                       type="date"
@@ -407,21 +430,39 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
                       required
                     />
                   </Field>
-                  <Field en="Goal" ar={`هدف اليوم ${i + 1}`} required>
-                    <input value={d.title} onChange={setDay(i, 'title')} placeholder="e.g. Teamwork through football" required />
-                  </Field>
-                  <Field en="Starts" ar="من" required>
-                    <input type="time" value={d.from} onChange={setDay(i, 'from')} required />
-                  </Field>
-                  <Field en="Ends" ar="إلى" required>
-                    <input
-                      type="time"
-                      value={d.to}
-                      onChange={setDay(i, 'to')}
-                      aria-invalid={Boolean(d.from && d.to && endsTooEarly(d.from, d.to))}
-                      required
-                    />
-                  </Field>
+                </div>
+                <div className="reg-slots" role="group" aria-label={`Sub event ${i + 1} time slots`}>
+                  <div className="reg-slots-header">
+                    <span>Time slots</span>
+                    <span dir="rtl" lang="ar" className="reg-label-ar">المواعيد</span>
+                  </div>
+                  {d.times.map((t, k) => (
+                    <div key={k} className="reg-slot">
+                      <span className="reg-slot-n" aria-hidden="true">{k + 1}</span>
+                      <Field en="From" ar="من" required>
+                        <input type="time" value={t.from} onChange={setSlot(i, k, 'from')} required />
+                      </Field>
+                      <Field en="To" ar="إلى" required>
+                        <input type="time" value={t.to} onChange={setSlot(i, k, 'to')} aria-invalid={slotTooEarly(t)} required />
+                      </Field>
+                      {d.times.length > 1 && (
+                        <button
+                          type="button"
+                          className="reg-slot-remove"
+                          onClick={() => setTimes(i, (times) => times.filter((_, n) => n !== k))}
+                          aria-label={`Remove time slot ${k + 1}`}
+                          title="Remove time slot"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {d.times.length < MAX_TIME_SLOTS && (
+                    <button type="button" className="reg-slot-add" onClick={() => setTimes(i, (times) => [...times, newSlot()])}>
+                      + Add time slot · <span dir="rtl" lang="ar">إضافة موعد</span>
+                    </button>
+                  )}
                 </div>
                 {error && <p className="reg-day-error" role="alert">{error}</p>}
               </fieldset>

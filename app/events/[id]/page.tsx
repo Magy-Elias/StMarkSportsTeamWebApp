@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/server';
-import { formatRange, parseSchedule } from '@/lib/schedule';
+import { formatTimes, sortedTimes, formatRange, parseSchedule } from '@/lib/schedule';
 import {
   CalendarIcon,
   ClockIcon,
@@ -32,7 +32,8 @@ import type { Event } from '@/lib/types';
 
 // Event details page, laid out like Event Registration: a navy banner with the
 // event's name, status and key facts, then cards for the details, the contact
-// person, the schedule (each day with its goal) and the games plan.
+// person, the sub events (each with its goal, date and time slots) and the
+// games plan (one per sub event).
 
 const STATUS_LABEL: Record<string, { en: string; ar: string }> = {
   pending: { en: 'Pending', ar: 'بانتظار الموافقة' },
@@ -91,7 +92,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   // "completed" is automatic: approved and its last date has passed.
   const status = displayStatus(event);
   const statusLabel = STATUS_LABEL[status] ?? { en: status, ar: '' };
-  // Games plan per day; days with nothing filled in are left out.
+  // Games plan per sub event; sub events with nothing filled in are left out.
   const plans = parseDayPlans(event)
     .map((plan, i) => ({ plan, i, day: schedule[i] }))
     .filter(({ plan }) => dayPlanFilled(plan));
@@ -139,7 +140,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
         <h1 dir="auto">{event.title}</h1>
         <ul className="ev-facts">
           <li><CalendarIcon size={18} /> {when}</li>
-          {schedule.length > 1 && <li><ClockIcon size={18} /> {schedule.length} days</li>}
+          {schedule.length > 1 && <li><ClockIcon size={18} /> {schedule.length} sub events</li>}
           {event.location && <li dir="auto"><PinIcon size={18} /> {event.location}</li>}
           {event.participants_count != null && <li><UsersIcon size={18} /> {event.participants_count} participants</li>}
         </ul>
@@ -191,25 +192,29 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
       </div>
 
       {schedule.length > 0 && (
-        <Section icon={<CalendarIcon size={22} />} en="Schedule" ar="الوقت المحدد للألعاب">
+        <Section icon={<CalendarIcon size={22} />} en="Sub events" ar="الأحداث الفرعية">
           <ol className="ev-days">
             {schedule.map((s, i) => (
               <li key={i} className="ev-day">
                 <div className="reg-day-header">
-                  <span className="reg-day-pill">Day {i + 1}</span>
-                  <span dir="rtl" lang="ar" className="reg-label-ar">اليوم {i + 1}</span>
+                  <span className="reg-day-pill">Sub event {i + 1}</span>
+                  <span dir="rtl" lang="ar" className="reg-label-ar">الحدث الفرعي {i + 1}</span>
                 </div>
-                <div className="ev-day-when">
-                  <span dir="rtl" lang="ar">{arDate(s.date)}</span>
-                  <span className="ev-day-time"><ClockIcon size={16} /> {formatRange(s)}</span>
-                </div>
-                {/* The day's goal (هدف اليوم). */}
+                {/* The sub event's goal. */}
                 <div className={`ev-day-goal${s.title ? '' : ' is-empty'}`}>
                   <span className="ev-item-label">
                     <span>Goal</span>
-                    <span dir="rtl" lang="ar">هدف اليوم</span>
+                    <span dir="rtl" lang="ar">الهدف</span>
                   </span>
                   <span dir="auto">{s.title || 'Not set yet · لم يُحدَّد'}</span>
+                </div>
+                <div className="ev-day-when">
+                  <span dir="rtl" lang="ar"><CalendarIcon size={16} /> {arDate(s.date)}</span>
+                  <ul className="ev-day-times" aria-label="Time slots">
+                    {sortedTimes(s.times).map((t, k) => (
+                      <li key={k} className="ev-day-time"><ClockIcon size={16} /> {formatRange(t)}</li>
+                    ))}
+                  </ul>
                 </div>
               </li>
             ))}
@@ -237,10 +242,10 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <div key={i} className="day-plan-view">
                 {multiDay && (
                   <h3>
-                    Day {i + 1}
+                    Sub event {i + 1}
                     {day && (
                       <small className="muted">
-                        {day.title ? ` · ${day.title}` : ''} · <span dir="rtl">{arDate(day.date)}</span> · {formatRange(day)}
+                        {day.title ? ` · ${day.title}` : ''} · <span dir="rtl">{arDate(day.date)}</span> · {formatTimes(day)}
                       </small>
                     )}
                   </h3>
