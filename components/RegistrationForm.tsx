@@ -256,7 +256,7 @@ export default function RegistrationForm() {
         </Step>
 
         <Step n={2} icon={<UserIcon size={22} />} en="Contact person" ar="الشخص المسؤول">
-          <Field en="Responsible person" ar="الشخص المسؤول" required>
+          <Field en="Service Leader / Person in charge of the Day from the Service" ar="امين الاسرة / الشخص المسؤول عن اليوم من الاسرة" required>
             <input value={values.responsible_person} onChange={set('responsible_person')} placeholder="Full name" autoComplete="name" required />
           </Field>
           <div className="reg-grid">
