@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
 import { AddConferenceButton, ConferenceCardActions } from '@/components/ConferenceButtons';
+import { DAY_PLAN_COLUMNS, parseDayPlans } from '@/lib/dayPlans';
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import { CalendarIcon, ListIcon, UserIcon } from '@/components/icons';
 
@@ -20,7 +21,7 @@ export default async function ConferencesPage() {
     supabase.from('users').select('id, full_name').order('full_name'),
     supabase
       .from('events')
-      .select('id, title, event_date, schedule, category, status')
+      .select(`id, title, event_date, schedule, category, status, ${DAY_PLAN_COLUMNS}`)
       .eq('category', 'conference')
       .neq('status', 'declined')
       .order('event_date'),
@@ -28,6 +29,11 @@ export default async function ConferencesPage() {
   const conferences = (conferenceRows ?? []) as Conference[];
   const members = (users ?? []).map((u) => ({ id: u.id as string, name: u.full_name as string }));
   const nameOf = (id: string | null) => members.find((m) => m.id === id)?.name;
+  // An event's leaders / co-leaders over all its days, each name once.
+  const people = (e: Parameters<typeof parseDayPlans>[0], key: 'leaders' | 'co_leaders') => [
+    ...new Set(parseDayPlans(e).flatMap((p) => p[key])),
+  ];
+  const nobody = <span className="muted">—</span>;
 
   return (
     <section className="page">
@@ -67,15 +73,35 @@ export default async function ConferencesPage() {
                 {admin && <ConferenceCardActions conference={c} conferences={conferences} members={members} />}
               </header>
               {list.length ? (
-                <ul className="conference-events">
-                  {list.map((e) => (
-                    <li key={e.id}>
-                      <Link href={`/events/${e.id}`} dir="auto">{e.title}</Link>
-                      <span className="muted"> · {e.event_date}{e.status === 'pending' ? ' · pending' : ''}</span>
-                      <Link href={`/event-management?event=${e.id}`} className="conference-manage">Leaders & games</Link>
-                    </li>
-                  ))}
-                </ul>
+                <div className="leaders-scroll">
+                  <table className="leaders-table conference-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Event</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Leaders</th>
+                        <th scope="col">Co-Leaders</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.map((e) => {
+                        const leaders = people(e, 'leaders');
+                        const coLeaders = people(e, 'co_leaders');
+                        return (
+                          <tr key={e.id}>
+                            <td data-label="Event">
+                              <Link href={`/events/${e.id}`} dir="auto">{e.title}</Link>
+                              {e.status === 'pending' && <span className="leaders-sub">Pending</span>}
+                            </td>
+                            <td data-label="Date">{e.event_date}</td>
+                            <td data-label="Leaders" dir="auto">{leaders.length ? leaders.join(', ') : nobody}</td>
+                            <td data-label="Co-Leaders" dir="auto">{coLeaders.length ? coLeaders.join(', ') : nobody}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
                 <p className="muted">No Conference events on these days yet. Set an event’s category to Conference on its Edit page.</p>
               )}
