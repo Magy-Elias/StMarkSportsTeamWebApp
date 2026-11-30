@@ -1,45 +1,72 @@
-import Link from 'next/link';
-import { isAdmin } from '@/lib/roles';
-import { getViewer } from '@/lib/viewer';
-import { ArrowIcon, BoxIcon, CalendarIcon, ClockIcon, FormIcon, GamesIcon, ListIcon, UserIcon, UsersIcon } from '@/components/icons';
+import { createClient } from '@/lib/supabase/server';
+import { ANALYTICS_COLUMNS, buildAnalytics } from '@/lib/analytics';
+import { BarList, ChartCard, ColumnChart } from '@/components/Charts';
 
-const SECTIONS = [
-  { href: '/calendar', title: 'Calendar', text: 'See approved events by month.', Icon: CalendarIcon },
-  { href: '/pending', title: 'Events Pending', text: 'Review and approve new events.', Icon: ClockIcon },
-  { href: '/events', title: 'Events', text: 'Approved and declined events, with their leaders.', Icon: ListIcon },
-  { href: '/event-registration', title: 'Event Registration', text: 'Create a new event.', Icon: FormIcon },
-  { href: '/event-management', title: 'One 99 Event Management', text: 'Add the games plan for an event.', Icon: GamesIcon },
-  { href: '/conferences', title: 'Conferences', text: 'Conference days, their leader and events.', Icon: UsersIcon },
-  { href: '/members', title: 'Members', text: 'Everyone on the ONE99 team list.', Icon: UserIcon },
-];
-
-// Admin only for now.
-const ADMIN_SECTIONS = [
-  { href: '/tools', title: 'Tools', text: 'Track sports ministry gear and game tools.', Icon: BoxIcon },
-];
-
+// Home: team statistics about events (no links; use the sidebar to open pages).
 export default async function Home() {
-  const admin = isAdmin(await getViewer());
-  const sections = admin ? [...SECTIONS, ...ADMIN_SECTIONS] : SECTIONS;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('events').select(ANALYTICS_COLUMNS);
+  const a = buildAnalytics(data ?? []);
+  const current = 6; // eventsByMonth: 6 months back, this month, 5 ahead
+
+  const tiles = [
+    { label: 'Total events', value: a.totals.all },
+    { label: 'Upcoming', value: a.totals.upcoming },
+    { label: 'Completed', value: a.totals.completed },
+    { label: 'Pending review', value: a.totals.pending },
+    { label: 'Event days', value: a.totals.eventDays },
+    { label: 'Participants', value: a.totals.participants.toLocaleString('en-GB') },
+  ];
+
   return (
     <section className="home">
       <div className="hero">
         <img src="/logo.svg" alt="" className="hero-logo" />
         <div>
           <h1>Welcome to ONE99 Sports Team</h1>
-          <p>Plan and manage your sports team events.</p>
+          <p>Event statistics at a glance.</p>
         </div>
       </div>
 
-      <div className="home-grid">
-        {sections.map(({ href, title, text, Icon }) => (
-          <Link key={href} href={href} className="home-card">
-            <span className="home-card-icon"><Icon size={24} /></span>
-            <h2>{title}</h2>
-            <p>{text}</p>
-            <span className="home-card-go">Open <ArrowIcon size={16} /></span>
-          </Link>
+      {error ? <p className="error">Could not load statistics: {error.message}</p> : null}
+
+      <div className="stat-grid">
+        {tiles.map((t) => (
+          <div key={t.label} className="stat-tile">
+            <span className="stat-value">{t.value}</span>
+            <span className="stat-label">{t.label}</span>
+          </div>
         ))}
+      </div>
+
+      <div className="chart-grid">
+        <ChartCard title="Events per month" note={`Approved events, 6 months back to 5 ahead (${a.thisMonth} marked).`}>
+          <ColumnChart bars={a.eventsByMonth} unit="events" highlight={current} />
+        </ChartCard>
+        <ChartCard title="Participants per month" note="Expected participants of approved events.">
+          <ColumnChart bars={a.participantsByMonth} unit="participants" highlight={current} />
+        </ChartCard>
+
+        <ChartCard title="Events by status" note="Every event request.">
+          <BarList bars={a.status} unit="events" tones={['tone-blue', 'tone-green', 'tone-amber', 'tone-red']} />
+        </ChartCard>
+        <ChartCard title="New requests" note="Event Registration submissions, last 7 months.">
+          <ColumnChart bars={a.requestsByMonth} unit="requests" highlight={current} />
+        </ChartCard>
+
+        <ChartCard title="Busiest days of the week" note="Approved event days.">
+          <ColumnChart bars={a.weekday} unit="event days" />
+        </ChartCard>
+        <ChartCard title="Top locations" note="Approved events per place.">
+          <BarList bars={a.locations} unit="events" />
+        </ChartCard>
+
+        <ChartCard title="Event type" note="Approved events.">
+          <BarList bars={a.category} unit="events" />
+        </ChartCard>
+        <ChartCard title="Upcoming events readiness" note="Has Event Management been filled in?">
+          <BarList bars={a.gamesPlan} unit="events" tones={['tone-green', 'tone-amber']} />
+        </ChartCard>
       </div>
     </section>
   );
