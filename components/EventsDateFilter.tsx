@@ -14,7 +14,19 @@ const toISO = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}
 const label = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-export default function EventsDateFilter({ date, eventDates, today }: { date: string; eventDates: string[]; today: string }) {
+export default function EventsDateFilter({
+  date,
+  eventDates,
+  today,
+  basePath = '/events',
+}: {
+  date: string;
+  eventDates: string[];
+  today: string;
+  /** The page to go back to / add ?date= to (keeps the open tab, e.g. /events?tab=completed). */
+  basePath?: string;
+}) {
+  const withDate = (iso: string) => `${basePath}${basePath.includes('?') ? '&' : '?'}date=${iso}`;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -79,7 +91,7 @@ export default function EventsDateFilter({ date, eventDates, today }: { date: st
           <CalendarIcon size={17} /> {date ? label(date) : 'Filter by date'}
         </button>
         {date && (
-          <button type="button" className="btn btn-ghost events-dp-clear" onClick={() => router.push('/events')} aria-label="Clear date filter (show all events)" title="Show all events">
+          <button type="button" className="btn btn-ghost events-dp-clear" onClick={() => router.push(basePath)} aria-label="Clear date filter (show all events)" title="Show all events">
             <CloseIcon size={16} />
           </button>
         )}
@@ -117,7 +129,7 @@ export default function EventsDateFilter({ date, eventDates, today }: { date: st
                   aria-pressed={iso === date}
                   onClick={() => {
                     setOpen(false);
-                    router.push(`/events?date=${iso}`);
+                    router.push(withDate(iso));
                   }}
                 >
                   {day}

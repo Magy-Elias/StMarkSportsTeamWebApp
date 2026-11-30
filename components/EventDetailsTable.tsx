@@ -6,7 +6,7 @@ export type EventDetails = {
   event_date: string;
   day_name?: string | null;
   location?: string | null;
-  goal?: string | null;
+  general_goal?: string | null;
   participants_count?: number | null;
   responsible_person?: string | null;
   phone?: string | null;
@@ -17,7 +17,7 @@ export type EventDetails = {
 
 /** Columns to load from the events table for this component. */
 export const EVENT_DETAILS_COLUMNS =
-  'title, event_date, day_name, location, goal, participants_count, responsible_person, phone, email, remarks, schedule';
+  'title, event_date, day_name, location, general_goal, participants_count, responsible_person, phone, email, remarks, schedule';
 
 const arDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -38,7 +38,7 @@ export default function EventDetailsTable({ event }: { event: EventDetails }) {
   add('اسم الخدمة او الاجتماع', event.title);
   add('اسم اليوم', event.day_name);
   add('المكان', event.location);
-  add('الهدف', event.goal);
+  add('الهدف العام', event.general_goal);
   add('عدد المشاركين', event.participants_count);
   add('الشخص المسؤول', event.responsible_person);
   add('رقم التليفون', event.phone && <a href={`tel:${event.phone}`} dir="ltr">{event.phone}</a>, event.phone);

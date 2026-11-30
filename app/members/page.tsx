@@ -12,7 +12,7 @@ export default async function MembersPage() {
   const admins = members.filter((m) => m.role === 'admin').length;
 
   return (
-    <section className="page page-full">
+    <section className="page page-full page-spaced">
       <header className="page-header">
         <div>
           <h1>Members</h1>

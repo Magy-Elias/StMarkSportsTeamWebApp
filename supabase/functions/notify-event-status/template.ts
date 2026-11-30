@@ -10,7 +10,7 @@ export type StatusEmailEvent = {
   event_date: string;
   day_name?: string | null;
   location?: string | null;
-  goal?: string | null;
+  general_goal?: string | null;
   participants_count?: number | null;
   responsible_person?: string | null;
   phone?: string | null;
@@ -83,7 +83,7 @@ function detailRows(event: StatusEmailEvent): [string, string, string][] {
   add('اسم الخدمة او الاجتماع', event.title);
   add('اسم اليوم', event.day_name);
   add('المكان', event.location);
-  add('الهدف', event.goal);
+  add('الهدف العام', event.general_goal);
   add('عدد المشاركين', event.participants_count);
   add('الشخص المسؤول', event.responsible_person);
   if (filled(event.phone)) {

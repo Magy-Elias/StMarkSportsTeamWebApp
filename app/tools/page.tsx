@@ -23,7 +23,7 @@ export default async function ToolsPage() {
   const inStock = tools.filter((t) => t.in_stock).length;
 
   return (
-    <section className="page page-full">
+    <section className="page page-full page-spaced">
       <header className="page-header">
         <div>
           <h1>Tools</h1>

@@ -64,7 +64,7 @@ const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 const EVENT_COLUMNS =
-  'title, status, decline_reason, event_date, day_name, location, goal, participants_count, responsible_person, phone, email, remarks, schedule';
+  'title, status, decline_reason, event_date, day_name, location, general_goal, participants_count, responsible_person, phone, email, remarks, schedule';
 
 /** Who gets the "new request" email (secret TEAM_EMAIL can change it). */
 const teamEmail = () => Deno.env.get('TEAM_EMAIL') || 'one.99.stmark@gmail.com';
