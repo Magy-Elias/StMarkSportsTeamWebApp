@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
-import { ANALYTICS_COLUMNS, buildAnalytics } from '@/lib/analytics';
+import { ANALYTICS_COLUMNS, TOP_EVENTS, buildAnalytics } from '@/lib/analytics';
 import { BarList, ChartCard, ColumnChart } from '@/components/Charts';
 
 // Home: team statistics about events (no links; use the sidebar to open pages).
@@ -47,6 +47,10 @@ export default async function Home() {
           <ColumnChart bars={a.participantsByMonth} unit="participants" highlight={current} />
         </ChartCard>
 
+        <ChartCard title="Participants per event" note={`The ${TOP_EVENTS} biggest approved events by expected participants.`} wide>
+          <BarList bars={a.participantsByEvent} unit="participants" share={false} />
+        </ChartCard>
+
         <ChartCard title="Events by status" note="Every event request.">
           <BarList bars={a.status} unit="events" tones={['tone-blue', 'tone-green', 'tone-amber', 'tone-red']} />
         </ChartCard>
@@ -61,7 +65,7 @@ export default async function Home() {
           <BarList bars={a.category} unit="events" />
         </ChartCard>
 
-        <ChartCard title="Upcoming events readiness" note="Has Event Management been filled in?">
+        <ChartCard title="Upcoming events readiness" note="Has Event Management been filled in?" wide>
           <BarList bars={a.gamesPlan} unit="events" tones={['tone-green', 'tone-amber']} />
         </ChartCard>
       </div>

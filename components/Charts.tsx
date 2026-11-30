@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { Bar } from '@/lib/analytics';
 
@@ -5,9 +6,9 @@ import type { Bar } from '@/lib/analytics';
 // Each bar shows its value on hover / focus.
 
 /** A chart card: title, short note and the chart. */
-export function ChartCard({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+export function ChartCard({ title, note, wide, children }: { title: string; note?: string; wide?: boolean; children: ReactNode }) {
   return (
-    <figure className="chart-card">
+    <figure className={`chart-card${wide ? ' is-wide' : ''}`}>
       <figcaption>
         <h2>{title}</h2>
         {note ? <p>{note}</p> : null}
@@ -43,8 +44,11 @@ export function ColumnChart({ bars, unit, highlight }: { bars: Bar[]; unit: stri
   );
 }
 
-/** Horizontal bars with the label and value written next to each. `tone` gives each row its own color class. */
-export function BarList({ bars, unit, tones }: { bars: Bar[]; unit: string; tones?: string[] }) {
+/**
+ * Horizontal bars with the label and value written next to each. `tones` gives
+ * each row its own color class; `share` adds each bar's % of the total.
+ */
+export function BarList({ bars, unit, tones, share = true }: { bars: Bar[]; unit: string; tones?: string[]; share?: boolean }) {
   const max = niceMax(bars);
   const total = bars.reduce((n, b) => n + b.value, 0);
   if (!total) return <p className="chart-empty">No data yet.</p>;
@@ -53,11 +57,15 @@ export function BarList({ bars, unit, tones }: { bars: Bar[]; unit: string; tone
       {bars.map((b, i) => {
         const pct = Math.round((b.value / total) * 100);
         return (
-          <li key={b.label} title={`${b.label}: ${b.value} ${unit} (${pct}%)`}>
+          <li key={b.href ?? b.label} title={`${b.label}${b.hint ? ` (${b.hint})` : ''}: ${b.value} ${unit}${share ? ` (${pct}%)` : ''}`}>
             <div className="bar-row-head">
-              <span>{b.label}</span>
+              <span className="bar-row-label" dir="auto">
+                {b.href ? <Link href={b.href}>{b.label}</Link> : b.label}
+                {b.hint && <small> · {b.hint}</small>}
+              </span>
               <span className="bar-row-value">
-                {b.value} <small>· {pct}%</small>
+                {b.value}
+                {share && <small> · {pct}%</small>}
               </span>
             </div>
             <span className="bar-track">
