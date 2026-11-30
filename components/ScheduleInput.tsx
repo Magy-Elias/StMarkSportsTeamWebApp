@@ -251,7 +251,7 @@ export default function ScheduleInput({
           <div className="schedule-title-row">
             <input
               type="text"
-              placeholder={slots.length > 1 || fixedCount ? `عنوان اليوم ${i + 1}` : 'عنوان اليوم (اختياري)'}
+              placeholder={slots.length > 1 || fixedCount ? `هدف اليوم ${i + 1}` : 'هدف اليوم (اختياري)'}
               value={slot.title || ''}
               onChange={(e) => update(i, { title: e.target.value })}
               className="schedule-title-input"

@@ -22,7 +22,8 @@ export type Event = {
   decline_reason?: string | null;
   declined_at?: string | null;
   day_name?: string | null;
-  goal?: string | null;
+  /** الهدف العام (each day's own goal is schedule[i].title). */
+  general_goal?: string | null;
   event_date: string;
   participants_count?: number | null;
   location?: string | null;

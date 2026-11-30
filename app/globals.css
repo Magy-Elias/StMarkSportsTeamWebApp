@@ -1162,3 +1162,21 @@ main { min-height: 100dvh; }
 .member-role { flex-shrink: 0; font-size: 0.75rem; }
 .members-group + .members-group { margin-top: 26px; }
 .members-group h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.1rem; }
+
+/* Event Registration: event type (One day / Conference) */
+.reg-category { border: 0; padding: 0; margin: 0; min-width: 0; }
+.reg-category > legend { width: 100%; padding: 0; margin-bottom: 10px; }
+.reg-category-options { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.reg-category-option {
+  display: flex; align-items: center; gap: 14px; padding: 16px 20px; cursor: pointer;
+  border: 1px solid var(--border-strong); border-radius: 16px; background: #fff; font-weight: 400;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.reg-category-option:hover { border-color: var(--color-blue-light); }
+.reg-category-option.is-selected { border-color: var(--primary); background: var(--color-blue-tint); box-shadow: 0 0 0 1px var(--primary); }
+.reg-category-option:focus-within { box-shadow: var(--focus); }
+.reg-category-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); flex-shrink: 0; }
+.reg-category-text { display: flex; flex-direction: column; gap: 2px; }
+.reg-category-text strong { font-size: 1.08rem; }
+.reg-category-text span { color: var(--muted); }
+@media (max-width: 640px) { .reg-category-options { grid-template-columns: 1fr; } }

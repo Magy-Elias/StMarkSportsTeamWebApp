@@ -10,7 +10,7 @@ export const FORM1_FIELDS = [
   { name: 'title', label: 'اسم الخدمة او الاجتماع / رقم Grade', labelEn: 'Service or Meeting Name / Grade Number', required: true },
   { name: 'day_name', label: 'اسم اليوم', labelEn: 'Day Name', required: true },
   { name: 'location', label: 'المكان', labelEn: 'Location', required: true },
-  { name: 'goal', label: 'الهدف', labelEn: 'Goal', type: 'textarea' as const, required: true },
+  { name: 'general_goal', label: 'الهدف العام', labelEn: 'General goal', type: 'textarea' as const, required: true },
   // Plain text box that only accepts digits (stored as a whole number).
   { name: 'participants_count', label: 'عدد المشاركين', labelEn: 'Number of Participants', type: 'text' as const, digitsOnly: true, required: true },
   { name: 'responsible_person', label: 'الشخص المسؤول', labelEn: 'Responsible Person', required: true },
@@ -38,9 +38,9 @@ export const FORM1_FIELDS = [
   { name: 'remarks', label: 'ملاحظات', labelEn: 'Remarks', type: 'textarea' as const },
 ] satisfies Field[];
 
-// Edit page only (admin): the event's category. Event Registration doesn't ask;
-// new events are 'One day'. Conference events belong to the conference whose
-// dates they fall in (Conferences page).
+// The event's category on the Edit page (admin). Event Registration asks for it
+// too (required). Conference events belong to the conference whose dates they
+// fall in (Conferences page).
 export const CATEGORY_FIELD = {
   name: 'category',
   label: 'نوع الحدث',

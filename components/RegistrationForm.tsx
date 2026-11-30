@@ -14,6 +14,12 @@ import { supabase } from '@/lib/supabase/client';
 // stays at the bottom of the screen. Editing an event still uses EventForm.
 
 const MAX_DAYS = 5;
+
+/** Event type (required): see lib/conferences.ts. */
+const CATEGORIES = [
+  { value: 'one_day', en: 'One day', ar: 'يوم واحد' },
+  { value: 'conference', en: 'Conference', ar: 'مؤتمر' },
+] as const;
 /** Every day must be at least this many days from today. */
 const MIN_DAYS_AHEAD = 14;
 
@@ -21,10 +27,12 @@ type Day = { date: string; title: string; from: string; to: string };
 const newDay = (): Day => ({ date: '', title: '', from: '15:00', to: '16:00' });
 
 const EMPTY = {
+  /** 'one_day' or 'conference' (required, no default). */
+  category: '',
   title: '',
   day_name: '',
   location: '',
-  goal: '',
+  general_goal: '',
   participants_count: '',
   responsible_person: '',
   phone: '',
@@ -138,10 +146,11 @@ export default function RegistrationForm() {
     {
       label: 'event details',
       done:
+        filled(values.category) &&
         filled(values.title) &&
         filled(values.day_name) &&
         filled(values.location) &&
-        filled(values.goal) &&
+        filled(values.general_goal) &&
         filled(values.participants_count),
     },
     {
@@ -171,10 +180,11 @@ export default function RegistrationForm() {
     const { error } = await supabase.from('events').insert({
       id,
       status: 'pending',
+      category: values.category,
       title: values.title.trim(),
       day_name: clean(values.day_name),
       location: clean(values.location),
-      goal: clean(values.goal),
+      general_goal: clean(values.general_goal),
       participants_count: Number(values.participants_count),
       responsible_person: clean(values.responsible_person),
       phone: clean(values.phone),
@@ -224,6 +234,32 @@ export default function RegistrationForm() {
 
       <form onSubmit={onSubmit} className="reg-form" noValidate>
         <Step n={1} icon={<SparklesIcon size={22} />} en="Event details" ar="تفاصيل الحدث">
+          <fieldset className="reg-field reg-category">
+            <legend className="reg-label">
+              <span>
+                Event type<span className="reg-req" aria-hidden="true">*</span>
+              </span>
+              <span dir="rtl" lang="ar" className="reg-label-ar">نوع الحدث</span>
+            </legend>
+            <div className="reg-category-options">
+              {CATEGORIES.map((c) => (
+                <label key={c.value} className={`reg-category-option${values.category === c.value ? ' is-selected' : ''}`}>
+                  <input
+                    type="radio"
+                    name="category"
+                    value={c.value}
+                    checked={values.category === c.value}
+                    onChange={() => setValues((v) => ({ ...v, category: c.value }))}
+                    required
+                  />
+                  <span className="reg-category-text">
+                    <strong>{c.en}</strong>
+                    <span dir="rtl" lang="ar">{c.ar}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <Field en="Service or meeting name / Grade" ar="اسم الخدمة او الاجتماع / رقم Grade" required>
             <input value={values.title} onChange={set('title')} placeholder="e.g. Youth meeting – Grade 5" required />
           </Field>
@@ -235,8 +271,14 @@ export default function RegistrationForm() {
               <input value={values.location} onChange={set('location')} placeholder="e.g. Church hall" required />
             </Field>
           </div>
-          <Field en="Goal" ar="الهدف" required>
-            <textarea value={values.goal} onChange={set('goal')} placeholder="What do you hope to achieve?" rows={4} required />
+          <Field en="General goal" ar="الهدف العام" required>
+            <textarea
+              value={values.general_goal}
+              onChange={set('general_goal')}
+              placeholder="What do you hope to achieve overall?"
+              rows={4}
+              required
+            />
           </Field>
           <Field en="Number of participants" ar="عدد المشاركين" required className="reg-half">
             <span className="reg-input-icon">
@@ -321,8 +363,8 @@ export default function RegistrationForm() {
                       required
                     />
                   </Field>
-                  <Field en="Day title" ar={`عنوان اليوم ${i + 1}`} required>
-                    <input value={d.title} onChange={setDay(i, 'title')} placeholder="e.g. Football tournament" required />
+                  <Field en="Goal" ar={`هدف اليوم ${i + 1}`} required>
+                    <input value={d.title} onChange={setDay(i, 'title')} placeholder="e.g. Teamwork through football" required />
                   </Field>
                   <Field en="Starts" ar="من" required>
                     <input type="time" value={d.from} onChange={setDay(i, 'from')} required />
