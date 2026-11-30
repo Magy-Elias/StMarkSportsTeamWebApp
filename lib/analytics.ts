@@ -6,6 +6,7 @@ import { CATEGORY_LABEL, type EventCategory } from '@/lib/conferences';
 
 export type AnalyticsEvent = {
   id: string;
+  title: string;
   created_at: string;
   event_date: string;
   status: string;
@@ -21,9 +22,10 @@ export type AnalyticsEvent = {
 
 /** Columns the home page loads. */
 export const ANALYTICS_COLUMNS =
-  'id, created_at, event_date, status, location, participants_count, category, schedule, day_plans, leader, co_leader, games';
+  'id, title, created_at, event_date, status, location, participants_count, category, schedule, day_plans, leader, co_leader, games';
 
-export type Bar = { label: string; value: number; hint?: string };
+export type Bar = { label: string; value: number; hint?: string; href?: string };
+
 
 const MONTHS = 12;
 
@@ -114,6 +116,19 @@ export function buildAnalytics(events: AnalyticsEvent[], today = teamToday()) {
   }
   const locations = [...places.values()].sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)).slice(0, 6);
 
+  // Approved events, biggest first by expected participants (events without a number are left out).
+  const participantsByEvent: Bar[] = accepted
+    .filter((e) => Number(e.participants_count) > 0)
+    .map((e) => {
+      const first = [...daysOf(e)].sort()[0];
+      const date = new Date(`${first}T00:00:00Z`).toLocaleDateString('en-GB', {
+        day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+      });
+      return { label: e.title, value: Number(e.participants_count), hint: date, href: `/events/${e.id}`, first };
+    })
+    .sort((a, b) => b.value - a.value || a.first.localeCompare(b.first))
+    .map(({ first: _first, ...bar }) => bar);
+
   const upcoming = withStatus.filter((e) => e.shown === 'approved');
   const planned = upcoming.filter((e) => hasGamesPlan(e)).length;
   const gamesPlan: Bar[] = [
@@ -126,6 +141,7 @@ export function buildAnalytics(events: AnalyticsEvent[], today = teamToday()) {
     thisMonth: monthLabel(thisMonth),
     eventsByMonth,
     participantsByMonth,
+    participantsByEvent,
     requestsByMonth,
     status,
     category,
