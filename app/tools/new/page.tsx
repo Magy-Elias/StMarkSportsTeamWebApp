@@ -5,7 +5,7 @@ import ToolForm from '@/components/ToolForm';
 export default async function NewToolPage() {
   const admin = isAdmin(await getViewer());
   return (
-    <section className="page page-full">
+    <section className="page page-full page-spaced">
       <header className="page-header">
         <div>
           <h1>Tools</h1>

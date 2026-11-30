@@ -13,7 +13,7 @@ export default async function EditToolPage({ params }: { params: Promise<{ id: s
   if (error) return <p className="error">Could not load the tool: {error.message}</p>;
   if (!data) notFound();
   return (
-    <section className="page page-full">
+    <section className="page page-full page-spaced">
       <header className="page-header">
         <div>
           <h1>Tools</h1>

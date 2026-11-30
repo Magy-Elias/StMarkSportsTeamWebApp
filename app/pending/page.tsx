@@ -83,7 +83,7 @@ export default function Pending() {
   const waiting = events.length - approvedIds.size - Object.keys(declined).length;
 
   return (
-    <section className="page">
+    <section className="page page-spaced">
       <header className="page-header">
         <div>
           <h1>Events Pending</h1>

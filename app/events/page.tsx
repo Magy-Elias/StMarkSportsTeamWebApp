@@ -72,9 +72,16 @@ export default async function EventsPage({
   searchParams: Promise<{ tab?: string; date?: string; time?: string }>;
 }) {
   const { tab, date: dateParam, time } = await searchParams;
-  const active = tab === 'declined' ? 'declined' : 'approved';
-  // Approved tab only: filter by date, then pick a time to see who leads what.
-  const date = active === 'approved' && isDate(dateParam) ? (dateParam as string) : '';
+  // Tabs: Upcoming (default), Completed (last day has passed), Declined.
+  const active = tab === 'declined' ? 'declined' : tab === 'completed' ? 'completed' : 'upcoming';
+  const dated = active !== 'declined';
+  // Upcoming / Completed: filter by date, then pick a time to see who leads what.
+  const date = dated && isDate(dateParam) ? (dateParam as string) : '';
+  /** A link on this page that keeps the current tab, e.g. eventsHref({ date }). */
+  const eventsHref = (params: Record<string, string> = {}) => {
+    const qs = new URLSearchParams({ ...(active === 'upcoming' ? {} : { tab: active }), ...params }).toString();
+    return qs ? `/events?${qs}` : '/events';
+  };
 
   const supabase = await createClient();
   const admin = isAdmin(await getViewer());
@@ -93,15 +100,18 @@ export default async function EventsPage({
 
   const rows = (data ?? []) as Row[];
   const today = teamToday();
-  // Approved: upcoming first (soonest at the top), then past (completed) ones, most recent first.
+  // Approved events: upcoming (soonest first) until their last day has passed,
+  // then completed (most recent first).
   const approved = rows.filter((e) => e.status !== 'declined');
   const upcoming = approved.filter((e) => lastEventDate(e) >= today);
-  const past = approved.filter((e) => lastEventDate(e) < today).reverse();
+  const completedList = approved.filter((e) => lastEventDate(e) < today).reverse();
+  // The open tab's events (the date filter works on these).
+  const tabEvents = active === 'upcoming' ? upcoming : active === 'completed' ? completedList : [];
   // Declined: most recently declined first.
   const declined = rows
     .filter((e) => e.status === 'declined')
     .sort((a, b) => (b.declined_at ?? '').localeCompare(a.declined_at ?? ''));
-  const slots = date ? slotsOn(approved, date) : [];
+  const slots = date ? slotsOn(tabEvents, date) : [];
   // The times on that date, earliest first, each with its events.
   const times = [...new Set(slots.map((s) => timeKey(s.day)))].sort((a, b) =>
     a === NO_TIME ? 1 : b === NO_TIME ? -1 : a.localeCompare(b),
@@ -116,10 +126,10 @@ export default async function EventsPage({
     return formatRange({ from, to });
   };
 
-  // Days with approved events, for the calendar's highlights.
+  // Days with events in this tab, for the calendar's highlights.
   const eventDates = [
     ...new Set(
-      approved.flatMap((e) => {
+      tabEvents.flatMap((e) => {
         const days = parseSchedule(e.schedule);
         return days.length ? days.map((d) => d.date) : [e.event_date];
       }),
@@ -127,25 +137,32 @@ export default async function EventsPage({
   ].sort();
 
   const onDate = new Set(slots.map((s) => s.event.id));
-  const list = active === 'approved' ? [...upcoming, ...past].filter((e) => !date || onDate.has(e.id)) : declined;
+  const list = dated ? tabEvents.filter((e) => !date || onDate.has(e.id)) : declined;
 
   return (
-    <section className="page">
+    <section className="page page-spaced">
       <header className="page-header">
         <div>
           <h1>Events</h1>
-          <p className="muted">Events that have been reviewed: approved or declined.</p>
+          <p className="muted">Approved events, upcoming and completed, and declined ones.</p>
         </div>
-        {active === 'approved' && <EventsDateFilter date={date} eventDates={eventDates} today={today} />}
+        {dated && <EventsDateFilter date={date} eventDates={eventDates} today={today} basePath={eventsHref()} />}
       </header>
 
       <nav className="tabs" aria-label="Event status">
         <Link
           href="/events"
-          className={`tab${active === 'approved' ? ' is-active' : ''}`}
-          aria-current={active === 'approved' ? 'page' : undefined}
+          className={`tab${active === 'upcoming' ? ' is-active' : ''}`}
+          aria-current={active === 'upcoming' ? 'page' : undefined}
         >
-          <CheckIcon size={17} /> Approved Events <span className="tab-count">{approved.length}</span>
+          <CalendarIcon size={17} /> Upcoming Events <span className="tab-count">{upcoming.length}</span>
+        </Link>
+        <Link
+          href="/events?tab=completed"
+          className={`tab${active === 'completed' ? ' is-active' : ''}`}
+          aria-current={active === 'completed' ? 'page' : undefined}
+        >
+          <CheckIcon size={17} /> Completed Events <span className="tab-count">{completedList.length}</span>
         </Link>
         <Link
           href="/events?tab=declined"
@@ -167,7 +184,7 @@ export default async function EventsPage({
                 {times.map((key) => (
                   <Link
                     key={key}
-                    href={key === selectedTime ? `/events?date=${date}` : `/events?date=${date}&time=${key}`}
+                    href={key === selectedTime ? eventsHref({ date }) : eventsHref({ date, time: key })}
                     className={`time-button${key === selectedTime ? ' is-active' : ''}`}
                     aria-current={key === selectedTime ? 'true' : undefined}
                     scroll={false}
@@ -177,7 +194,7 @@ export default async function EventsPage({
                 ))}
               </div>
             ) : (
-              <p className="muted">No approved events on {formatDate(date)}.</p>
+              <p className="muted">No {active} events on {formatDate(date)}.</p>
             )
           )}
         </section>
@@ -234,8 +251,10 @@ export default async function EventsPage({
 
       {!error && !selectedTime && list.length === 0 && !date && (
         <div className="empty-state">
-          {active === 'approved' ? <CheckIcon size={28} /> : <CloseIcon size={28} />}
-          <p>{active === 'approved' ? 'No approved events yet.' : 'No declined events.'}</p>
+          {active === 'declined' ? <CloseIcon size={28} /> : active === 'completed' ? <CheckIcon size={28} /> : <CalendarIcon size={28} />}
+          <p>
+            {active === 'upcoming' ? 'No upcoming events.' : active === 'completed' ? 'No completed events yet.' : 'No declined events.'}
+          </p>
         </div>
       )}
 
