@@ -1332,3 +1332,13 @@ main { min-height: 100dvh; }
   .ev-card { padding: 22px 18px; }
   .ev-facts li { font-size: 0.88rem; padding: 6px 12px; }
 }
+
+/* Loading screen (app/loading.tsx): grey blocks that gently pulse while a page loads. */
+.page-loading { display: flex; flex-direction: column; gap: 16px; }
+.skeleton { background: #E6EDF6; border-radius: 12px; animation: skeleton-pulse 1.2s ease-in-out infinite; }
+.skeleton-title { width: 40%; height: 34px; }
+.skeleton-line { width: 65%; height: 18px; }
+.skeleton-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 16px; margin-top: 8px; }
+.skeleton-card { height: 150px; border-radius: 18px; }
+@keyframes skeleton-pulse { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
