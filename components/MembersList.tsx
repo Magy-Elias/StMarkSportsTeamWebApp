@@ -8,33 +8,56 @@ const GROUPS = [
   { role: 'user', title: 'Members' },
 ] as const;
 
-export type Member = { id: string; full_name: string; email: string; role: 'admin' | 'user' };
+export type Member = {
+  id: string;
+  full_name: string;
+  email: string;
+  role: 'admin' | 'user';
+};
 
 /** The team list as cards (Admin first, then Members), with a search box (name or email). */
-export default function MembersList({ members, myId }: { members: Member[]; myId: string }) {
+export default function MembersList({
+  members,
+  myId,
+  header,
+}: {
+  members: Member[];
+  myId: string;
+  /** Page title: stays at the top with the search box while the list scrolls. */
+  header?: React.ReactNode;
+}) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const shown = q ? members.filter((m) => `${m.full_name} ${m.email}`.toLowerCase().includes(q)) : members;
 
   if (!members.length) {
     return (
-      <div className="empty-state">
-        <UsersIcon size={28} />
-        <p>No members yet. Add them to the <code>users</code> table in Supabase.</p>
-      </div>
+      <>
+        {header}
+        <div className="empty-state">
+          <UsersIcon size={28} />
+          <p>
+            No members yet. Add them to the <code>users</code> table in Supabase.
+          </p>
+        </div>
+      </>
     );
   }
 
   return (
     <>
-      <input
-        type="search"
-        className="members-search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search by name or email…"
-        aria-label="Search members"
-      />
+      {/* Title + search stay at the top; only the cards scroll. */}
+      <div className="members-sticky">
+        {header}
+        <input
+          type="search"
+          className="members-search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search by name or email…"
+          aria-label="Search members"
+        />
+      </div>
       {shown.length === 0 ? (
         <p className="muted">No one matches “{query}”.</p>
       ) : (

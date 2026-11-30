@@ -13,19 +13,24 @@ export default async function MembersPage() {
 
   return (
     <section className="page page-full page-spaced">
-      <header className="page-header">
-        <div>
-          <h1>Members</h1>
-          <p className="muted">
-            Everyone on the ONE99 team list · {members.length} {members.length === 1 ? 'member' : 'members'}
-            {admins ? ` (${admins} admin${admins > 1 ? 's' : ''})` : ''}
-          </p>
-        </div>
-      </header>
       {error ? (
         <p className="error">Could not load members: {error.message}</p>
       ) : (
-        <MembersList members={members} myId={viewer?.id ?? ''} />
+        <MembersList
+          members={members}
+          myId={viewer?.id ?? ''}
+          header={
+            <header className="page-header">
+              <div>
+                <h1>Members</h1>
+                <p className="muted">
+                  Everyone on the ONE99 team list · {members.length} {members.length === 1 ? 'member' : 'members'}
+                  {admins ? ` (${admins} admin${admins > 1 ? 's' : ''})` : ''}
+                </p>
+              </div>
+            </header>
+          }
+        />
       )}
     </section>
   );
