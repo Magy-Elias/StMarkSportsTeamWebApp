@@ -8,6 +8,9 @@
 -- Older entries only have from / to: give them a one-slot "times" list built
 -- from those, so every row has the same shape. Order, dates, goals and times
 -- are kept; entries that already have time slots are left as they are.
+--
+-- NOTE: the update below skips entries with no "times" key (the check is NULL,
+-- not true), so it changed nothing. 20261202000001 does the backfill correctly.
 
 update public.events e
 set schedule = (

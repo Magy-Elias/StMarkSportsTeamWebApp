@@ -166,8 +166,6 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           {event.participants_count != null && (
             <Item en="Participants" ar="عدد المشاركين">{event.participants_count}</Item>
           )}
-          {/* Older events saved before the date/time rows: number of hours. */}
-          {event.games_time != null && <Item en="Games time" ar="الوقت المحدد للالعاب">{event.games_time} ساعة</Item>}
           {event.remarks && <Item en="Remarks" ar="ملاحظات">{event.remarks}</Item>}
         </Section>
 
