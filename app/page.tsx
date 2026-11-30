@@ -14,7 +14,7 @@ export default async function Home() {
     { label: 'Upcoming', value: a.totals.upcoming },
     { label: 'Completed', value: a.totals.completed },
     { label: 'Pending review', value: a.totals.pending },
-    { label: 'Event days', value: a.totals.eventDays },
+    { label: 'Total Sub Events', value: a.totals.eventDays },
     { label: 'Participants', value: a.totals.participants.toLocaleString('en-GB') },
   ];
 
@@ -54,16 +54,13 @@ export default async function Home() {
           <ColumnChart bars={a.requestsByMonth} unit="requests" highlight={current} />
         </ChartCard>
 
-        <ChartCard title="Busiest days of the week" note="Approved event days.">
-          <ColumnChart bars={a.weekday} unit="event days" />
-        </ChartCard>
         <ChartCard title="Top locations" note="Approved events per place.">
           <BarList bars={a.locations} unit="events" />
         </ChartCard>
-
         <ChartCard title="Event type" note="Approved events.">
           <BarList bars={a.category} unit="events" />
         </ChartCard>
+
         <ChartCard title="Upcoming events readiness" note="Has Event Management been filled in?">
           <BarList bars={a.gamesPlan} unit="events" tones={['tone-green', 'tone-amber']} />
         </ChartCard>

@@ -26,7 +26,6 @@ export const ANALYTICS_COLUMNS =
 export type Bar = { label: string; value: number; hint?: string };
 
 const MONTHS = 12;
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** "2026-11" for the month `offset` months from the given "YYYY-MM-DD". */
 function monthKey(today: string, offset: number) {
@@ -104,9 +103,6 @@ export function buildAnalytics(events: AnalyticsEvent[], today = teamToday()) {
     value: accepted.filter((e) => (e.category || 'one_day') === c).length,
   }));
 
-  const weekday: Bar[] = WEEKDAYS.map((label) => ({ label, value: 0 }));
-  for (const e of accepted) for (const d of daysOf(e)) weekday[new Date(`${d}T00:00:00Z`).getUTCDay()].value++;
-
   const places = new Map<string, Bar>();
   for (const e of accepted) {
     const name = e.location?.trim();
@@ -133,7 +129,6 @@ export function buildAnalytics(events: AnalyticsEvent[], today = teamToday()) {
     requestsByMonth,
     status,
     category,
-    weekday,
     locations,
     gamesPlan,
   };
