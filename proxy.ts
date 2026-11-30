@@ -1,6 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/env';
+import { VIEWER_HEADER, encodeViewer } from '@/lib/viewerHeader';
+import type { Role, Viewer } from '@/lib/roles';
 
 // Pages anyone can open without logging in.
 const PUBLIC_PATHS = ['/login', '/event-registration'];
@@ -43,21 +45,46 @@ export async function proxy(request: NextRequest) {
     return redirect;
   };
 
-  if (!loggedIn) return isPublic(pathname) ? response : redirectTo('/login');
+  /**
+   * Lets the page through, passing who is logged in (see lib/viewer.ts) so the
+   * page doesn't look it up again. `undefined` = not known here: the page looks
+   * it up itself. Any x-viewer header sent by the browser is always replaced.
+   */
+  const pass = (viewer: Viewer | null | undefined) => {
+    const headers = new Headers(request.headers);
+    headers.delete(VIEWER_HEADER);
+    if (viewer !== undefined) headers.set(VIEWER_HEADER, encodeViewer(viewer));
+    const next = NextResponse.next({ request: { headers } });
+    // Keep any refreshed session cookies and headers from Supabase.
+    response.cookies.getAll().forEach((c) => next.cookies.set(c));
+    response.headers.forEach((value, key) => {
+      if (!key.startsWith('x-middleware-')) next.headers.set(key, value);
+    });
+    return next;
+  };
+
+  if (!loggedIn) return isPublic(pathname) ? pass(null) : redirectTo('/login');
 
   // Logged in: only emails on the team list (public.users) get into the app.
   // (Event Registration stays open to everyone.)
-  if (pathname.startsWith('/event-registration')) return response;
   const email = String(data!.claims.email ?? '').toLowerCase();
-  const { data: member, error } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
+  const { data: row, error } = await supabase.from('users').select('id, full_name, role').eq('email', email).maybeSingle();
   // If the team list can't be read (e.g. its migration hasn't been run yet),
   // don't lock everyone out: the database rules still apply.
-  const onTeam = error ? true : Boolean(member);
+  if (error) return pass(undefined);
+  const viewer: Viewer = {
+    id: row?.id ?? '',
+    email,
+    name: row?.full_name || email,
+    role: (row?.role as Role) ?? 'user',
+    member: Boolean(row),
+  };
+  if (pathname.startsWith('/event-registration')) return pass(viewer);
 
-  if (!onTeam) return pathname === NO_ACCESS ? response : redirectTo(NO_ACCESS);
+  if (!viewer.member) return pathname === NO_ACCESS ? pass(viewer) : redirectTo(NO_ACCESS);
   if (pathname === '/login' || pathname === NO_ACCESS) return redirectTo('/');
 
-  return response;
+  return pass(viewer);
 }
 
 export const config = {
