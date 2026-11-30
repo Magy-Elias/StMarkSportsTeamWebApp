@@ -48,8 +48,24 @@ export function ColumnChart({ bars, unit, highlight }: { bars: Bar[]; unit: stri
  * Horizontal bars with the label and value written next to each. `tones` gives
  * each row its own color class; `share` adds each bar's % of the total.
  */
-export function BarList({ bars, unit, tones, share = true }: { bars: Bar[]; unit: string; tones?: string[]; share?: boolean }) {
-  const max = niceMax(bars);
+export function BarList({
+  bars,
+  unit,
+  tones,
+  share = true,
+  max: fixedMax,
+  start = 0,
+}: {
+  bars: Bar[];
+  unit: string;
+  tones?: string[];
+  share?: boolean;
+  /** Scale for the bars (e.g. the biggest value on any page), so pages compare. */
+  max?: number;
+  /** Rank of the first bar (pages after the first), shown as "11.", "12."… */
+  start?: number;
+}) {
+  const max = fixedMax ?? niceMax(bars);
   const total = bars.reduce((n, b) => n + b.value, 0);
   if (!total) return <p className="chart-empty">No data yet.</p>;
   return (
@@ -60,6 +76,7 @@ export function BarList({ bars, unit, tones, share = true }: { bars: Bar[]; unit
           <li key={b.href ?? b.label} title={`${b.label}${b.hint ? ` (${b.hint})` : ''}: ${b.value} ${unit}${share ? ` (${pct}%)` : ''}`}>
             <div className="bar-row-head">
               <span className="bar-row-label" dir="auto">
+                {start > 0 || fixedMax != null ? <span className="bar-rank">{start + i + 1}.</span> : null}
                 {b.href ? <Link href={b.href}>{b.label}</Link> : b.label}
                 {b.hint && <small> · {b.hint}</small>}
               </span>

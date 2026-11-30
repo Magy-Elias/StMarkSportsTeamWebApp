@@ -26,8 +26,6 @@ export const ANALYTICS_COLUMNS =
 
 export type Bar = { label: string; value: number; hint?: string; href?: string };
 
-/** How many events the "participants per event" chart shows. */
-export const TOP_EVENTS = 10;
 
 const MONTHS = 12;
 
@@ -118,7 +116,7 @@ export function buildAnalytics(events: AnalyticsEvent[], today = teamToday()) {
   }
   const locations = [...places.values()].sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)).slice(0, 6);
 
-  // Biggest approved events by expected participants (events without a number are left out).
+  // Approved events, biggest first by expected participants (events without a number are left out).
   const participantsByEvent: Bar[] = accepted
     .filter((e) => Number(e.participants_count) > 0)
     .map((e) => {
@@ -129,7 +127,6 @@ export function buildAnalytics(events: AnalyticsEvent[], today = teamToday()) {
       return { label: e.title, value: Number(e.participants_count), hint: date, href: `/events/${e.id}`, first };
     })
     .sort((a, b) => b.value - a.value || a.first.localeCompare(b.first))
-    .slice(0, TOP_EVENTS)
     .map(({ first: _first, ...bar }) => bar);
 
   const upcoming = withStatus.filter((e) => e.shown === 'approved');

@@ -236,6 +236,10 @@ main.no-sidebar { margin-left: 0; }
 .bar-row-label a { color: var(--text); font-weight: 600; text-decoration: none; }
 .bar-row-label a:hover { color: var(--primary); text-decoration: underline; }
 .bar-row-label small { color: var(--muted); }
+.bar-rank { display: inline-block; min-width: 1.8em; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.bar-pager-info { color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.bar-pager-buttons { display: flex; gap: 8px; }
 .bar-row-value { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-row-value small { font-weight: 500; color: var(--muted); }
 .bar-track { display: block; height: 10px; border-radius: 999px; background: var(--color-blue-tint); overflow: hidden; }
