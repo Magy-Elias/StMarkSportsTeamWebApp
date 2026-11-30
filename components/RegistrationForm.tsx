@@ -1,17 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { saveErrorMessage } from '@/components/EventForm';
-import { FORM1_CONTACTS } from '@/components/form1Fields';
+import { CATEGORY_FIELD, FORM1_CONTACTS, FORM1_FIELDS } from '@/components/form1Fields';
 import { CalendarIcon, ClockIcon, PhoneIcon, SparklesIcon, UserIcon, UsersIcon } from '@/components/icons';
-import { notifyTeamOfSubmission } from '@/lib/notify';
+import { notifyTeamOfSubmission, sendEventUpdatedEmails } from '@/lib/notify';
 import { endsTooEarly, type ScheduleSlot } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase/client';
 
 // Public Event Registration form (/event-registration): three steps (event
 // details, contact person, schedule), a progress bar, and a submit bar that
-// stays at the bottom of the screen. Editing an event still uses EventForm.
+// stays at the bottom of the screen.
+// The admin's Edit page (/events/[id]/edit) uses the same form with `edit`:
+// it starts filled in, saves changes to the event and emails its leaders.
 
 const MAX_DAYS = 5;
 
@@ -23,7 +26,7 @@ const CATEGORIES = [
 /** Every day must be at least this many days from today. */
 const MIN_DAYS_AHEAD = 14;
 
-type Day = { date: string; title: string; from: string; to: string };
+export type Day = { date: string; title: string; from: string; to: string };
 const newDay = (): Day => ({ date: '', title: '', from: '15:00', to: '16:00' });
 
 const EMPTY = {
@@ -39,7 +42,15 @@ const EMPTY = {
   email: '',
   remarks: '',
 };
-type Values = typeof EMPTY;
+export type Values = typeof EMPTY;
+
+/** Edit mode: the event to change and its current details. */
+export type EditEvent = { id: string; values: Values; days: Day[] };
+
+/** Arabic name of each field, for the "what changed" list in the leaders' email. */
+const FIELD_LABELS: Record<string, string> = Object.fromEntries(
+  [CATEGORY_FIELD, ...FORM1_FIELDS].map((f) => [f.name, ('sectionLabel' in f && f.sectionLabel) || f.label]),
+);
 
 const filled = (v: string) => v.trim() !== '';
 const isEmail = (v: string) => /^\S+@\S+\.\S+$/.test(v.trim());
@@ -52,8 +63,9 @@ const daysFromToday = (n: number) => {
 };
 
 /** A day's problem (English · Arabic), or null. Empty fields aren't problems, just not done yet. */
-function dayError(d: Day, minDate: string): string | null {
-  if (d.date && minDate && d.date < minDate) {
+function dayError(d: Day, minDate: string, allowed: string[] = []): string | null {
+  // When editing, the event's own dates stay allowed even if they're now close.
+  if (d.date && minDate && d.date < minDate && !allowed.includes(d.date)) {
     return 'Events must be at least 2 weeks from today. · لا يمكن أن يكون موعد الحدث قبل مرور أسبوعين من اليوم.';
   }
   if (d.from && d.to && endsTooEarly(d.from, d.to)) {
@@ -118,10 +130,11 @@ function Step({
   );
 }
 
-export default function RegistrationForm() {
+export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
   const router = useRouter();
-  const [values, setValues] = useState<Values>(EMPTY);
-  const [days, setDays] = useState<Day[]>([newDay()]);
+  const [values, setValues] = useState<Values>(edit?.values ?? EMPTY);
+  const [days, setDays] = useState<Day[]>(edit?.days.length ? edit.days.slice(0, MAX_DAYS) : [newDay()]);
+  const allowedDates = edit?.days.map((d) => d.date).filter(Boolean) ?? [];
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // Earliest allowed date; worked out in the browser so it uses the visitor's "today".
@@ -159,7 +172,7 @@ export default function RegistrationForm() {
     },
     {
       label: 'schedule',
-      done: days.every((d) => d.date && filled(d.title) && d.from && d.to && !dayError(d, minDate)),
+      done: days.every((d) => d.date && filled(d.title) && d.from && d.to && !dayError(d, minDate, allowedDates)),
     },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -174,12 +187,7 @@ export default function RegistrationForm() {
 
     const schedule: ScheduleSlot[] = days.map((d) => ({ date: d.date, from: d.from, to: d.to, title: d.title.trim() }));
     const clean = (v: string) => (filled(v) ? v.trim() : null);
-    // The ID is generated here rather than read back after the insert, because
-    // visitors who aren't logged in are allowed to add events but not read them.
-    const id = crypto.randomUUID();
-    const { error } = await supabase.from('events').insert({
-      id,
-      status: 'pending',
+    const fields = {
       category: values.category,
       title: values.title.trim(),
       day_name: clean(values.day_name),
@@ -193,7 +201,36 @@ export default function RegistrationForm() {
       schedule,
       // The event's main date (calendar, sorting, duplicate check) is Day 1's date.
       event_date: schedule[0].date,
-    });
+    };
+
+    if (edit) {
+      // Only these details change; status and the games plan stay as they are.
+      const { error } = await supabase.from('events').update(fields).eq('id', edit.id);
+      if (error) {
+        setSaving(false);
+        setSaveError(saveErrorMessage(error));
+        return;
+      }
+      // Tell the event's leaders and co-leaders what changed (doesn't hold up the page).
+      const before: Record<string, unknown> = {
+        ...edit.values,
+        participants_count: Number(edit.values.participants_count),
+        schedule: edit.days.map((d) => ({ date: d.date, from: d.from, to: d.to, title: d.title.trim() })),
+      };
+      const norm = (v: unknown) => (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '').trim());
+      const changes = Object.keys(FIELD_LABELS)
+        .filter((k) => norm(before[k]) !== norm(fields[k as keyof typeof fields]))
+        .map((k) => FIELD_LABELS[k]);
+      if (changes.length) void sendEventUpdatedEmails(edit.id, changes);
+      router.push(`/events/${edit.id}`);
+      router.refresh();
+      return;
+    }
+
+    // The ID is generated here rather than read back after the insert, because
+    // visitors who aren't logged in are allowed to add events but not read them.
+    const id = crypto.randomUUID();
+    const { error } = await supabase.from('events').insert({ id, status: 'pending', ...fields });
     if (error) {
       setSaving(false);
       setSaveError(saveErrorMessage(error));
@@ -207,18 +244,25 @@ export default function RegistrationForm() {
 
   return (
     <div className="reg" dir="ltr">
-      <div className="logos-row reg-logos">
-        <img src="/logo.svg" alt="ONE99 Sports Team" className="form-logo" />
-        <img src="/st-mark-logo-round.png" alt="St. Mark" className="form-logo" />
-      </div>
+      {edit ? (
+        <Link href={`/events/${edit.id}`} className="back-link reg-back">
+          ← Back to event
+        </Link>
+      ) : (
+        <div className="logos-row reg-logos">
+          <img src="/logo.svg" alt="ONE99 Sports Team" className="form-logo" />
+          <img src="/st-mark-logo-round.png" alt="St. Mark" className="form-logo" />
+        </div>
+      )}
 
       <header className="reg-hero">
         <p className="reg-hero-team">ONE99 Sports Team</p>
-        <h1>Event Registration</h1>
-        <p dir="rtl" lang="ar" className="reg-hero-ar">نموذج تسجيل فعالية</p>
+        <h1>{edit ? 'Edit event' : 'Event Registration'}</h1>
+        {edit && edit.values.title && <p className="reg-hero-event" dir="auto">{edit.values.title}</p>}
+        <p dir="rtl" lang="ar" className="reg-hero-ar">{edit ? 'تعديل الحدث' : 'نموذج تسجيل فعالية'}</p>
         <div className="reg-progress-text">
           <span>{doneCount} of {steps.length} steps complete</span>
-          <span>~3 min</span>
+          {!edit && <span>~3 min</span>}
         </div>
         <div
           className="reg-progress"
@@ -343,7 +387,7 @@ export default function RegistrationForm() {
             </span>
           </p>
           {days.map((d, i) => {
-            const error = dayError(d, minDate);
+            const error = dayError(d, minDate, allowedDates);
             return (
               <fieldset key={i} className="reg-day">
                 <legend className="sr-only">Day {i + 1}</legend>
@@ -356,10 +400,10 @@ export default function RegistrationForm() {
                     <input
                       type="date"
                       value={d.date}
-                      min={minDate || undefined}
+                      min={(minDate && allowedDates.some((a) => a < minDate) ? undefined : minDate) || undefined}
                       max="9999-12-31"
                       onChange={setDay(i, 'date')}
-                      aria-invalid={Boolean(d.date && minDate && d.date < minDate)}
+                      aria-invalid={Boolean(d.date && minDate && d.date < minDate && !allowedDates.includes(d.date))}
                       required
                     />
                   </Field>
@@ -391,30 +435,39 @@ export default function RegistrationForm() {
           </Field>
         </section>
 
-        <section className="reg-contact" aria-labelledby="reg-contact-title">
-          <h2 id="reg-contact-title">
-            <PhoneIcon size={20} /> Questions? Get in touch
-          </h2>
-          <div className="reg-contact-grid">
-            {FORM1_CONTACTS.map((c) => (
-              <a key={c.name} href={`tel:${c.phone.replace(/\s/g, '')}`} className="reg-contact-card">
-                <span className="reg-contact-name">{c.name}</span>
-                <span className="reg-contact-phone">{c.phone}</span>
-              </a>
-            ))}
-          </div>
-        </section>
+        {!edit && (
+          <section className="reg-contact" aria-labelledby="reg-contact-title">
+            <h2 id="reg-contact-title">
+              <PhoneIcon size={20} /> Questions? Get in touch
+            </h2>
+            <div className="reg-contact-grid">
+              {FORM1_CONTACTS.map((c) => (
+                <a key={c.name} href={`tel:${c.phone.replace(/\s/g, '')}`} className="reg-contact-card">
+                  <span className="reg-contact-name">{c.name}</span>
+                  <span className="reg-contact-phone">{c.phone}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div className="reg-submit-bar">
           {saveError && <p className="error" role="alert" dir="auto">{saveError}</p>}
           <button type="submit" className="reg-submit" disabled={!ready || saving}>
-            {saving ? 'Submitting…' : (
+            {saving ? (edit ? 'Saving…' : 'Submitting…') : edit ? (
+              <>Save changes · <span dir="rtl" lang="ar">حفظ التعديلات</span></>
+            ) : (
               <>Submit registration · <span dir="rtl" lang="ar">تسجيل</span></>
             )}
           </button>
           <p className="reg-submit-hint" role="status">
-            {ready ? 'All set — ready to submit.' : `Still needed: ${missing.join(', ')}`}
+            {ready ? (edit ? 'All set — ready to save.' : 'All set — ready to submit.') : `Still needed: ${missing.join(', ')}`}
           </p>
+          {edit && (
+            <Link href={`/events/${edit.id}`} className="reg-cancel">
+              Cancel
+            </Link>
+          )}
         </div>
       </form>
     </div>

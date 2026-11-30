@@ -1,40 +1,79 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { formatRange, parseSchedule } from '@/lib/schedule';
-import { EditIcon } from '@/components/icons';
+import {
+  CalendarIcon,
+  ClockIcon,
+  EditIcon,
+  GamesIcon,
+  MailIcon,
+  PhoneIcon,
+  PinIcon,
+  SparklesIcon,
+  UserIcon,
+  UsersIcon,
+} from '@/components/icons';
 import DeleteEventButton from '@/components/DeleteEventButton';
 import GameCard from '@/components/GameCard';
 import { displayStatus } from '@/lib/status';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
 import { dayPlanFilled, names, parseDayPlans } from '@/lib/dayPlans';
-import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
+import {
+  CATEGORY_LABEL,
+  CONFERENCE_COLUMNS,
+  conferenceOf,
+  formatConferenceDates,
+  type Conference,
+  type EventCategory,
+} from '@/lib/conferences';
 import type { Event } from '@/lib/types';
 
-// Fields shown on the detail page, in order. Add or remove entries here.
-const DETAIL_FIELDS = [
-  { key: 'responsible_person', label: 'الشخص المسؤول' },
-  { key: 'phone', label: 'رقم التليفون', format: (v: string) => v && <a href={`tel:${v}`} dir="ltr">{v}</a> },
-  { key: 'email', label: 'البريد الإلكتروني', format: (v: string) => v && <a href={`mailto:${v}`} dir="ltr">{v}</a> },
-  { key: 'day_name', label: 'اسم اليوم' },
-  { key: 'event_date', label: 'تاريخ' },
-  { key: 'general_goal', label: 'الهدف العام' },
-  { key: 'participants_count', label: 'عدد المشاركين' },
-  { key: 'location', label: 'المكان' },
-  { key: 'remarks', label: 'ملاحظات' },
-  // Older events saved before the date/time rows: number of hours.
-  { key: 'games_time', label: 'الوقت المحدد للالعاب', format: (v: string) => v && `${v} ساعة` },
-];
+// Event details page, laid out like Event Registration: a navy banner with the
+// event's name, status and key facts, then cards for the details, the contact
+// person, the schedule (each day with its goal) and the games plan.
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: 'بانتظار الموافقة',
-  approved: 'تمت الموافقة',
-  completed: 'مكتمل',
-  declined: 'مرفوض',
+const STATUS_LABEL: Record<string, { en: string; ar: string }> = {
+  pending: { en: 'Pending', ar: 'بانتظار الموافقة' },
+  approved: { en: 'Approved', ar: 'تمت الموافقة' },
+  completed: { en: 'Completed', ar: 'مكتمل' },
+  declined: { en: 'Declined', ar: 'مرفوض' },
 };
 
-const formatDate = (iso: string) =>
+const arDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const enDate = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** A card with a round icon and an English + Arabic title (same as the registration steps). */
+function Section({ icon, en, ar, children, className }: { icon: ReactNode; en: string; ar: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`reg-card ev-card${className ? ` ${className}` : ''}`}>
+      <header className="reg-step-header">
+        <span className="reg-step-icon">{icon}</span>
+        <div className="reg-step-titles">
+          <h2>{en}</h2>
+        </div>
+        <span dir="rtl" lang="ar" className="reg-step-ar">{ar}</span>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** One labelled value: English label on the left, Arabic on the right, value below. */
+function Item({ en, ar, children }: { en: string; ar: string; children: ReactNode }) {
+  return (
+    <div className="ev-item">
+      <div className="ev-item-label">
+        <span>{en}</span>
+        <span dir="rtl" lang="ar">{ar}</span>
+      </div>
+      <div className="ev-item-value" dir="auto">{children}</div>
+    </div>
+  );
+}
 
 export default async function EventDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -51,18 +90,23 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   const schedule = parseSchedule(event.schedule);
   // "completed" is automatic: approved and its last date has passed.
   const status = displayStatus(event);
+  const statusLabel = STATUS_LABEL[status] ?? { en: status, ar: '' };
   // Games plan per day; days with nothing filled in are left out.
   const plans = parseDayPlans(event)
     .map((plan, i) => ({ plan, i, day: schedule[i] }))
     .filter(({ plan }) => dayPlanFilled(plan));
   const multiDay = schedule.length > 1 || plans.some(({ i }) => i > 0);
 
+  const dates = schedule.length ? schedule.map((s) => s.date).sort() : [event.event_date];
+  const when = dates[0] === dates.at(-1) ? enDate(dates[0]) : `${enDate(dates[0])} – ${enDate(dates.at(-1)!)}`;
+  const category = (event.category || 'one_day') as EventCategory;
+
   // Conference events: their conference and its leader.
   let conference: Conference | undefined;
   let conferenceLeader = '';
   if (event.category === 'conference') {
     const { data: conferenceRows } = await supabase.from('conferences').select(CONFERENCE_COLUMNS);
-    conference = conferenceOf(event, (conferenceRows ?? []));
+    conference = conferenceOf(event, conferenceRows ?? []);
     if (conference?.leader_id) {
       const { data: leader } = await supabase.from('users').select('full_name').eq('id', conference.leader_id).maybeSingle();
       conferenceLeader = leader?.full_name ?? '';
@@ -70,24 +114,37 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   }
 
   return (
-    <article className="card" dir="rtl">
-      <div dir="ltr">
-        <Link href="/events" className="back-link">← Back</Link>
-      </div>
-      <div className="detail-header">
-        <div>
-          <h1>{event.title}</h1>
-          <span className={`status-badge ${status}`}>{STATUS_LABEL[status] ?? status}</span>
+    <article className="reg ev" dir="ltr">
+      <Link href="/events" className="back-link reg-back">← Back to events</Link>
+
+      <header className="reg-hero ev-hero">
+        <div className="ev-hero-top">
+          <div className="ev-badges">
+            <span className={`status-badge ${status}`}>
+              {statusLabel.en}
+              {statusLabel.ar && <> · <span dir="rtl" lang="ar">{statusLabel.ar}</span></>}
+            </span>
+            <span className="ev-pill">{CATEGORY_LABEL[category] ?? category}</span>
+          </div>
+          {admin && (
+            <div className="detail-actions">
+              <Link href={`/events/${event.id}/edit`} className="btn ev-edit">
+                <EditIcon size={17} /> Edit
+              </Link>
+              <DeleteEventButton eventId={event.id} eventTitle={event.title} />
+            </div>
+          )}
         </div>
-        {admin && (
-        <div className="detail-actions">
-          <Link href={`/events/${event.id}/edit`} className="btn btn-primary">
-            <EditIcon size={17} /> Edit
-          </Link>
-          <DeleteEventButton eventId={event.id} eventTitle={event.title} />
-        </div>
-        )}
-      </div>
+        {event.day_name && <p className="reg-hero-team" dir="auto">{event.day_name}</p>}
+        <h1 dir="auto">{event.title}</h1>
+        <ul className="ev-facts">
+          <li><CalendarIcon size={18} /> {when}</li>
+          {schedule.length > 1 && <li><ClockIcon size={18} /> {schedule.length} days</li>}
+          {event.location && <li dir="auto"><PinIcon size={18} /> {event.location}</li>}
+          {event.participants_count != null && <li><UsersIcon size={18} /> {event.participants_count} participants</li>}
+        </ul>
+      </header>
+
       {event.status === 'declined' && (
         <div className="decline-note" dir="auto">
           <strong>سبب الرفض:</strong> {event.decline_reason || '—'}
@@ -99,35 +156,68 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           )}
         </div>
       )}
-      <dl className="details">
-        {DETAIL_FIELDS.map(({ key, label, format }) => {
-          const raw = event[key as keyof Event];
-          const value = format ? format(String(raw ?? '')) : (raw != null ? String(raw) : null);
-          if (value == null || value === '') return null;
-          return (
-            <div key={key}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          );
-        })}
-        {schedule.length > 0 && (
-          <div>
-            <dt>الوقت المحدد للالعاب</dt>
-            <dd>
-              <ul className="schedule-list">
-                {schedule.map((s, i) => (
-                  <li key={i}>
-                    {s.title ? `${s.title} — ` : ''}{formatDate(s.date)}: <span dir="ltr">{formatRange(s)}</span>
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </div>
-        )}
-      </dl>
 
-      <section dir="ltr" className="plan">
+      <div className="ev-grid">
+        <Section icon={<SparklesIcon size={22} />} en="Event details" ar="تفاصيل الحدث">
+          {event.general_goal && <Item en="General goal" ar="الهدف العام">{event.general_goal}</Item>}
+          {event.day_name && <Item en="Day name" ar="اسم اليوم">{event.day_name}</Item>}
+          {event.location && <Item en="Location" ar="المكان">{event.location}</Item>}
+          {event.participants_count != null && (
+            <Item en="Participants" ar="عدد المشاركين">{event.participants_count}</Item>
+          )}
+          {/* Older events saved before the date/time rows: number of hours. */}
+          {event.games_time != null && <Item en="Games time" ar="الوقت المحدد للالعاب">{event.games_time} ساعة</Item>}
+          {event.remarks && <Item en="Remarks" ar="ملاحظات">{event.remarks}</Item>}
+        </Section>
+
+        <Section icon={<UserIcon size={22} />} en="Contact person" ar="الشخص المسؤول">
+          {event.responsible_person && (
+            <p className="ev-contact-name" dir="auto">{event.responsible_person}</p>
+          )}
+          <div className="ev-contact-links">
+            {event.phone && (
+              <a href={`tel:${event.phone.replace(/\s/g, '')}`} className="ev-contact-link">
+                <PhoneIcon size={18} /> <span dir="ltr">{event.phone}</span>
+              </a>
+            )}
+            {event.email && (
+              <a href={`mailto:${event.email}`} className="ev-contact-link">
+                <MailIcon size={18} /> <span dir="ltr">{event.email}</span>
+              </a>
+            )}
+          </div>
+          {!event.responsible_person && !event.phone && !event.email && <p className="muted">No contact details.</p>}
+        </Section>
+      </div>
+
+      {schedule.length > 0 && (
+        <Section icon={<CalendarIcon size={22} />} en="Schedule" ar="الوقت المحدد للألعاب">
+          <ol className="ev-days">
+            {schedule.map((s, i) => (
+              <li key={i} className="ev-day">
+                <div className="reg-day-header">
+                  <span className="reg-day-pill">Day {i + 1}</span>
+                  <span dir="rtl" lang="ar" className="reg-label-ar">اليوم {i + 1}</span>
+                </div>
+                <div className="ev-day-when">
+                  <span dir="rtl" lang="ar">{arDate(s.date)}</span>
+                  <span className="ev-day-time"><ClockIcon size={16} /> {formatRange(s)}</span>
+                </div>
+                {/* The day's goal (هدف اليوم). */}
+                <div className={`ev-day-goal${s.title ? '' : ' is-empty'}`}>
+                  <span className="ev-item-label">
+                    <span>Goal</span>
+                    <span dir="rtl" lang="ar">هدف اليوم</span>
+                  </span>
+                  <span dir="auto">{s.title || 'Not set yet · لم يُحدَّد'}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+
+      <Section icon={<GamesIcon size={22} />} en="Games plan" ar="خطة الألعاب" className="plan-card">
         {event.category === 'conference' && (
           <p className="conference-note">
             <strong>Conference</strong>
@@ -141,7 +231,6 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
             )}
           </p>
         )}
-        <h2>Games plan</h2>
         {plans.length || event.day_details ? (
           <>
             {plans.map(({ plan, i, day }) => (
@@ -151,19 +240,19 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                     Day {i + 1}
                     {day && (
                       <small className="muted">
-                        {day.title ? ` · ${day.title}` : ''} · <span dir="rtl">{formatDate(day.date)}</span> · {formatRange(day)}
+                        {day.title ? ` · ${day.title}` : ''} · <span dir="rtl">{arDate(day.date)}</span> · {formatRange(day)}
                       </small>
                     )}
                   </h3>
                 )}
-                <dl className="details">
+                <div className="ev-leaders">
                   {plan.leaders.length > 0 && (
-                    <div><dt>{plan.leaders.length > 1 ? 'Leaders' : 'Leader'}</dt><dd>{names(plan.leaders)}</dd></div>
+                    <Item en={plan.leaders.length > 1 ? 'Leaders' : 'Leader'} ar="القائد">{names(plan.leaders)}</Item>
                   )}
                   {plan.co_leaders.length > 0 && (
-                    <div><dt>{plan.co_leaders.length > 1 ? 'Co-Leaders' : 'Co-Leader'}</dt><dd>{names(plan.co_leaders)}</dd></div>
+                    <Item en={plan.co_leaders.length > 1 ? 'Co-Leaders' : 'Co-Leader'} ar="مساعد القائد">{names(plan.co_leaders)}</Item>
                   )}
-                </dl>
+                </div>
                 {plan.games.length > 0 && (
                   <div className="games-grid">
                     {plan.games.map((g, j) => (
@@ -173,19 +262,19 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 )}
               </div>
             ))}
-            {event.day_details && (
-              <dl className="details">
-                <div><dt>Details of the Day</dt><dd>{event.day_details}</dd></div>
-              </dl>
-            )}
-            <p><Link href={`/event-management?event=${event.id}`}>Edit games plan</Link></p>
+            {event.day_details && <Item en="Details of the day" ar="تفاصيل اليوم">{event.day_details}</Item>}
+            <p className="ev-plan-link">
+              <Link href={`/event-management?event=${event.id}`} className="btn btn-ghost">
+                <EditIcon size={16} /> Edit games plan
+              </Link>
+            </p>
           </>
         ) : (
           <p className="muted">
             No games plan yet. <Link href={`/event-management?event=${event.id}`}>Add one with One 99 Event Management</Link>
           </p>
         )}
-      </section>
+      </Section>
     </article>
   );
 }
