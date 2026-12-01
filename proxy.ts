@@ -5,7 +5,8 @@ import { VIEWER_HEADER, encodeViewer } from '@/lib/viewerHeader';
 import type { Role, Viewer } from '@/lib/roles';
 
 // Pages anyone can open without logging in.
-const PUBLIC_PATHS = ['/login', '/event-registration'];
+// /reset-password: opened from the "Forgot password?" email, before you're signed in.
+const PUBLIC_PATHS = ['/login', '/event-registration', '/reset-password'];
 // Where logged-in accounts that aren't on the team list (public.users) end up.
 const NO_ACCESS = '/no-access';
 

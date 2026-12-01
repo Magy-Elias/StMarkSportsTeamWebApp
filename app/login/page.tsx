@@ -3,7 +3,7 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
-import { EyeIcon, EyeOffIcon } from '@/components/icons';
+import PasswordInput, { MIN_PASSWORD, PasswordRules } from '@/components/PasswordInput';
 
 // Sign in, email first:
 //   1. Type your email → Continue. The email must be on the team list
@@ -11,50 +11,14 @@ import { EyeIcon, EyeOffIcon } from '@/components/icons';
 //   2a. You already have a password → type it → Sign in.
 //   2b. First time (no account yet) → set a password + confirm → you're signed
 //       in straight away.
+//   Forgot your password? On step 2a, "Forgot password?" emails a link that
+//   opens /reset-password, where you set a new one.
 
 // Only follow redirects to pages on this site (blocks "//evil.com" etc.).
 const safeNext = (next: string | null) =>
   next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
 
 type Step = 'email' | 'password' | 'set_password';
-
-const MIN_PASSWORD = 8;
-
-function PasswordInput({
-  value,
-  onChange,
-  autoComplete,
-  autoFocus,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  autoComplete: string;
-  autoFocus?: boolean;
-}) {
-  const [show, setShow] = useState(false);
-  return (
-    <div className="password-field">
-      <input
-        type={show ? 'text' : 'password'}
-        autoComplete={autoComplete}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required
-        autoFocus={autoFocus}
-      />
-      <button
-        type="button"
-        className="password-toggle"
-        onClick={() => setShow((v) => !v)}
-        aria-label={show ? 'Hide password' : 'Show password'}
-        aria-pressed={show}
-        title={show ? 'Hide password' : 'Show password'}
-      >
-        {show ? <EyeOffIcon size={20} /> : <EyeIcon size={20} />}
-      </button>
-    </div>
-  );
-}
 
 function LoginForm() {
   const router = useRouter();
@@ -87,6 +51,27 @@ function LoginForm() {
     if (data === 'not_member') return setError('This email isn’t on the ONE99 team list. Please ask the admin to add you.');
     if (data === 'no_password') return setError('This account has no password yet. Please ask the admin for help.');
     setStep(data === 'set_password' ? 'set_password' : 'password');
+  };
+
+  // Emails a link to /reset-password (only works for an existing account; the
+  // email was already checked against the team list in step 1).
+  const sendResetLink = async () => {
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setLoading(false);
+    if (error) {
+      return setError(
+        /rate limit|security purposes/i.test(error.message)
+          ? 'Too many emails were sent. Please wait a few minutes and try again.'
+          : `Could not send the email: ${error.message}`,
+      );
+    }
+    setPassword('');
+    setNotice(`We sent a link to ${email.trim()}. Open it to set a new password (check spam too).`);
   };
 
   const signIn = async () => {
@@ -149,19 +134,25 @@ function LoginForm() {
       </label>
 
       {step === 'password' && (
-        <label>
-          <span>Password</span>
-          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" autoFocus />
-        </label>
+        <>
+          <label>
+            <span>Password</span>
+            <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" autoFocus />
+          </label>
+          <button type="button" className="login-forgot" onClick={sendResetLink} disabled={loading}>
+            Forgot password?
+          </button>
+        </>
       )}
 
       {step === 'set_password' && (
         <>
           <p className="login-welcome">Welcome! This is your first time here, so please set a password.</p>
           <label>
-            <span>Set password <small className="optional">(at least {MIN_PASSWORD} characters)</small></span>
+            <span>Set password</span>
             <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
           </label>
+          <PasswordRules password={password} confirm={confirm} />
           <label>
             <span>Confirm password</span>
             <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />

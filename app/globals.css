@@ -1147,6 +1147,20 @@ main { min-height: 100dvh; }
    ========================================================================== */
 .sidebar-user-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sidebar-role { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-blue-light); }
+/* "Forgot password?" under the password box on the login page. */
+.form .login-forgot {
+  align-self: flex-end; width: auto; min-height: 0; margin-top: -6px; padding: 2px 0;
+  background: none; border: none; box-shadow: none; color: var(--primary); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.form .login-forgot:hover:not(:disabled) { background: none; text-decoration: underline; }
+/* Password rules under the new-password box (first-time login, reset password). */
+.password-rules { margin-top: -6px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-blue-tint); font-size: 0.88rem; color: var(--muted); }
+.password-rules p { margin: 0; font-weight: 600; color: var(--text); }
+.password-rules ul { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.password-rules li { display: flex; align-items: center; gap: 8px; }
+.password-rules li.is-ok { color: var(--success); font-weight: 600; }
+.password-rule-mark { width: 14px; text-align: center; }
+.password-rules .password-rules-note { font-weight: 400; color: var(--muted); }
 .login-welcome { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-blue-tint); font-size: 0.92rem; }
 
 .awaiting-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
