@@ -94,17 +94,20 @@ describe('Event Registration: sub events', () => {
     expect(screen.queryByRole('button', { name: /remove time slot/i })).not.toBeInTheDocument();
   });
 
-  it('adds and removes sub events with the stepper (1 to 5)', () => {
+  it('adds and removes sub events with the stepper (1 to 30)', () => {
     render(<RegistrationForm />);
     const more = screen.getByRole('button', { name: 'One more sub event' });
     const fewer = screen.getByRole('button', { name: 'One sub event fewer' });
     expect(fewer).toBeDisabled();
-    for (let n = 0; n < 4; n++) fireEvent.click(more);
-    expect(subEvents()).toHaveLength(5);
-    expect(screen.getByLabelText('Number of sub events')).toHaveTextContent('5');
+    for (let n = 0; n < 5; n++) fireEvent.click(more);
+    expect(subEvents()).toHaveLength(6);
+    expect(more).toBeEnabled();
+    for (let n = 0; n < 30; n++) fireEvent.click(more);
+    expect(subEvents()).toHaveLength(30);
+    expect(screen.getByLabelText('Number of sub events')).toHaveTextContent('30');
     expect(more).toBeDisabled();
     fireEvent.click(fewer);
-    expect(subEvents()).toHaveLength(4);
+    expect(subEvents()).toHaveLength(29);
   });
 
   it('adds time slots to one sub event only, up to 6, and removes the right one', () => {

@@ -17,7 +17,7 @@ export const FORM1_FIELDS = [
   { name: 'phone', label: 'رقم التليفون', labelEn: 'Phone Number', type: 'tel' as const, required: true },
   { name: 'email', label: 'البريد الإلكتروني', labelEn: 'Email', type: 'email' as const, required: true },
   {
-    // "Number of event days" (1–5); then one row per day: date + from / to.
+    // "Number of sub events" (1–30); then one row per sub event: date + time slots.
     name: 'schedule',
     label: 'عدد أيام الحدث',
     labelEn: 'Number of Event Days',
