@@ -16,7 +16,8 @@ import { supabase } from '@/lib/supabase/client';
 // The admin's Edit page (/events/[id]/edit) uses the same form with `edit`:
 // it starts filled in, saves changes to the event and emails its leaders.
 
-const MAX_SUB_EVENTS = 5;
+/** Sub events per event. The database accepts games plans for up to 31 (day 0–30). */
+const MAX_SUB_EVENTS = 30;
 /** Time slots per sub event. */
 const MAX_TIME_SLOTS = 6;
 

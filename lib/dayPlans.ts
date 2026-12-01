@@ -7,7 +7,8 @@ import type { EventGame } from '@/lib/types';
 export type DayPlan = {
   /**
    * Team members assigned by the admin or the conference leader (public.users
-   * ids): 1–2 leaders and up to 2 co-leaders. They can change this day's games.
+   * ids): one leader and any number of co-leaders. They can change this day's
+   * games. (Older plans may still list 2 leaders.)
    */
   leader_ids: string[];
   co_leader_ids: string[];
@@ -17,9 +18,9 @@ export type DayPlan = {
   games: EventGame[];
 };
 
-/** Leaders per day: at least 1, at most 2. Co-leaders: up to 2. */
-export const MAX_LEADERS = 2;
-export const MAX_CO_LEADERS = 2;
+/** Leaders per sub event: exactly 1. Co-leaders: no limit. */
+export const MAX_LEADERS = 1;
+export const MAX_CO_LEADERS = Infinity;
 
 type PlanSource = { day_plans?: unknown; leader?: string | null; co_leader?: string | null; games?: unknown };
 

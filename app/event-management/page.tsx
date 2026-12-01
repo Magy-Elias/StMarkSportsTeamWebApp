@@ -15,7 +15,7 @@ import GameCard from '@/components/GameCard';
 
 // Flow:
 //   1. The admin (or, for Conference events, the conference leader) assigns
-//      each day's 1–2 leaders and up to 2 co-leaders (from the team list).
+//      each sub event's leader and any number of co-leaders (from the team list).
 //   2. Those leaders / co-leaders (or the admin / conference leader) add the
 //      games: game
 //      leader, name, description and tools.
@@ -28,8 +28,8 @@ type Member = { id: string; name: string; role: string };
 /** Dropdown choices for a day (team member ids, '' = not picked yet). */
 type Picks = { leaders: string[]; co_leaders: string[] };
 const GROUPS = [
-  { key: 'leaders', label: 'Leader', plural: 'Leaders', max: MAX_LEADERS, hint: '1–2, at least one' },
-  { key: 'co_leaders', label: 'Co-Leader', plural: 'Co-Leaders', max: MAX_CO_LEADERS, hint: 'up to 2, optional' },
+  { key: 'leaders', label: 'Leader', plural: 'Leader', max: MAX_LEADERS, hint: 'one per sub event' },
+  { key: 'co_leaders', label: 'Co-Leader', plural: 'Co-Leaders', max: MAX_CO_LEADERS, hint: 'optional, as many as needed' },
 ] as const;
 const savedPicks = (p: DayPlan): Picks => ({
   leaders: p.leader_ids.length ? [...p.leader_ids] : [''],
@@ -216,11 +216,14 @@ function EventManagementContent() {
   /** Change one day's dropdowns. */
   const updatePicks = (d: number, change: (p: Picks) => Picks) => setPicks((all) => all.map((p, j) => (j === d ? change(p) : p)));
 
-  /** Admin / conference leader: save the day's leaders (1–2) and co-leaders (up to 2). */
+  /** Admin / conference leader: save the sub event's leader and co-leaders. */
   const saveLeaders = async (d: number) => {
     const leaders = picked(picks[d].leaders);
     const coLeaders = picked(picks[d].co_leaders);
-    if (!leaders.length) return setStatus({ state: 'error', message: 'Choose at least one leader.' });
+    if (!leaders.length) return setStatus({ state: 'error', message: 'Choose a leader.' });
+    if (leaders.length > MAX_LEADERS) {
+      return setStatus({ state: 'error', message: 'A sub event has one leader. Remove the extra one (or make them a co-leader).' });
+    }
     const everyone = [...leaders, ...coLeaders];
     if (new Set(everyone).size !== everyone.length) {
       return setStatus({ state: 'error', message: 'Each person can only be chosen once.' });
@@ -350,7 +353,7 @@ function EventManagementContent() {
                                   updatePicks(d, (p) => ({ ...p, [key]: p[key].map((x, m) => (m === k ? e.target.value : x)) }))
                                 }
                               >
-                                <option value="">{key === 'leaders' ? `Choose leader ${k + 1}…` : 'No co-leader'}</option>
+                                <option value="">{key === 'leaders' ? (pick.leaders.length > 1 ? `Choose leader ${k + 1}…` : 'Choose leader…') : 'No co-leader'}</option>
                                 {/* Leaders come from the team list (user role); people already chosen for this day are left out. */}
                                 {members
                                   .filter((m) => m.role === 'user' && (m.id === id || !chosen.includes(m.id)))
@@ -371,7 +374,9 @@ function EventManagementContent() {
                               )}
                             </div>
                           ))}
-                          {pick[key].length < max && (
+                          {pick[key].length < max &&
+                            pick[key].every(Boolean) &&
+                            members.some((m) => m.role === 'user' && !chosen.includes(m.id)) && (
                             <button
                               type="button"
                               className="link leaders-add"
@@ -386,10 +391,15 @@ function EventManagementContent() {
                         type="button"
                         className="leaders-save"
                         onClick={() => void saveLeaders(d)}
-                        disabled={!leadersChanged || picked(pick.leaders).length === 0 || status.state === 'saving'}
+                        disabled={!leadersChanged || picked(pick.leaders).length !== MAX_LEADERS || status.state === 'saving'}
                       >
                         Save leaders
                       </button>
+                      {picked(pick.leaders).length > MAX_LEADERS && (
+                        <p className="field-hint leaders-legacy" role="note">
+                          A sub event now has one leader. Remove one (you can add them as a co-leader), then save.
+                        </p>
+                      )}
                       {/* Older events: names typed in before leaders were accounts. */}
                       {((plan.leaders.length > 0 && !plan.leader_ids.length) || (plan.co_leaders.length > 0 && !plan.co_leader_ids.length)) && (
                         <p className="field-hint leaders-legacy">
