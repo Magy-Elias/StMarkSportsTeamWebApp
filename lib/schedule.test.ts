@@ -13,6 +13,7 @@ import {
   rowIssues,
   sortedTimes,
   subEvent,
+  subEventName,
   toFormSlots,
   toParts,
 } from '@/lib/schedule';
@@ -101,6 +102,46 @@ describe('parseSchedule', () => {
       expect(parseSchedule(value)).toEqual([]);
     },
   );
+});
+
+describe('station name and area', () => {
+  it('keeps them through save and read, trimmed; empty ones are left out', () => {
+    const s = subEvent('2026-12-20', 'Goal', [
+      { from: '10:00', to: '11:00', area: ' Hall 1 ' },
+      { from: '12:00', to: '13:00', area: '' },
+    ], ' Station A ');
+    expect(s).toEqual({
+      date: '2026-12-20',
+      station: 'Station A',
+      title: 'Goal',
+      from: '10:00',
+      to: '11:00',
+      times: [{ from: '10:00', to: '11:00', area: 'Hall 1' }, { from: '12:00', to: '13:00' }],
+    });
+    expect(parseSchedule([s])).toEqual([s]);
+    expect(subEvent('2026-12-20', 'Goal', [{ from: '10:00', to: '11:00' }], '  ')).not.toHaveProperty('station');
+  });
+
+  it('ignores a station or area that is not text', () => {
+    const [s] = parseSchedule([{ date: '2026-12-20', from: '10:00', to: '11:00', station: 5, times: [{ from: '10:00', to: '11:00', area: {} }] }]);
+    expect(s).not.toHaveProperty('station');
+    expect(s.times).toEqual([{ from: '10:00', to: '11:00' }]);
+  });
+
+  it('shows the area after its time slot', () => {
+    const s = subEvent('2026-12-20', '', [
+      { from: '18:00', to: '19:00' },
+      { from: '09:00', to: '10:00', area: 'Hall 1' },
+    ]);
+    expect(formatTimes(s)).toBe('9:00 AM – 10:00 AM (Hall 1), 6:00 PM – 7:00 PM');
+  });
+
+  it('names a sub event by station and goal', () => {
+    expect(subEventName({ station: 'Station A', title: 'Goal' })).toBe('Station A · Goal');
+    expect(subEventName({ title: 'Goal' })).toBe('Goal');
+    expect(subEventName({ station: 'Station A', title: '' })).toBe('Station A');
+    expect(subEventName(undefined)).toBe('');
+  });
 });
 
 describe('times', () => {

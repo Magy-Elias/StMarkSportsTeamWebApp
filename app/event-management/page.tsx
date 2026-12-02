@@ -8,7 +8,8 @@ import EventDetailsTable, { EVENT_DETAILS_COLUMNS, type EventDetails } from '@/c
 import { useIsAdmin, useViewer } from '@/components/ViewerProvider';
 import { DAY_PLAN_COLUMNS, emptyDayPlan, leadsDay, MAX_CO_LEADERS, MAX_LEADERS, names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
-import { formatTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
+import { parseSchedule, subEventName, type ScheduleSlot } from '@/lib/schedule';
+import TimeSlotList from '@/components/TimeSlotList';
 import { EditIcon, MailIcon, TrashIcon } from '@/components/icons';
 import { sendAssignmentEmails, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
@@ -63,9 +64,9 @@ const toSave = (games: GameForm[]) =>
 const enDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-/** "Sub event 2 · Reflection 2 · Tue, 15 Dec 2026 · 3:00 PM – 5:00 PM, 6:00 PM – 7:00 PM" */
+/** "Sub event 2 · Station 1 · Reflection 2 · Tue, 15 Dec 2026" (the time slots are listed under it). */
 const dayHeading = (i: number, d?: ScheduleSlot) =>
-  [`Sub event ${i + 1}`, d?.title, d && enDate(d.date), d && formatTimes(d)].filter(Boolean).join(' · ');
+  [`Sub event ${i + 1}`, subEventName(d), d && enDate(d.date)].filter(Boolean).join(' · ');
 
 /** "Email sent to …" / "Email not sent: …" under Save leaders. */
 function AssignEmailNote({ result }: { result: AssignmentEmailsResult | 'sending' }) {
@@ -335,7 +336,12 @@ function EventManagementContent() {
               const chosen = [...pick.leaders, ...pick.co_leaders];
               return (
                 <section key={d} className="day-plan">
-                  {saved.length > 1 && <h2 className="day-plan-title">{dayHeading(d, days[d])}</h2>}
+                  {saved.length > 1 && (
+                    <div className="day-plan-head">
+                      <h2 className="day-plan-title">{dayHeading(d, days[d])}</h2>
+                      {days[d] && <TimeSlotList times={days[d].times} icons className="day-plan-times" />}
+                    </div>
+                  )}
 
                   {manage ? (
                     <div className="leaders-assign">

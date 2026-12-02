@@ -38,6 +38,18 @@ describe('event details in emails', () => {
     expect(html).toContain('10:00 AM – 11:30 AM, 6:00 PM – 7:00 PM');
   });
 
+  it('shows the station name and each time slot’s area, escaped in the HTML', () => {
+    const withPlaces = {
+      ...event,
+      schedule: [{ ...event.schedule[1], station: 'Station <A>', times: [{ from: '16:00', to: '17:00', area: 'Hall & 1' }] }],
+    };
+    const { text, html } = buildStatusEmail(withPlaces, '');
+    expect(text).toContain('التاريخ والوقت: Station <A> · Reflection 2 — ');
+    expect(text).toContain('4:00 PM – 5:00 PM (Hall & 1)');
+    expect(html).toContain('Station &lt;A&gt; · Reflection 2');
+    expect(html).toContain('(Hall &amp; 1)');
+  });
+
   it('labels a single sub event as date and time', () => {
     const one = { ...event, schedule: [event.schedule[1]] };
     expect(buildStatusEmail(one, '').text).toContain('التاريخ والوقت: Reflection 2 — ');

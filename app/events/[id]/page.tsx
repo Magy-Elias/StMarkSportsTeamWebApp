@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/server';
-import { formatTimes, sortedTimes, formatRange, parseSchedule } from '@/lib/schedule';
+import { parseSchedule, subEventName } from '@/lib/schedule';
+import TimeSlotList from '@/components/TimeSlotList';
 import {
   CalendarIcon,
   ClockIcon,
@@ -198,6 +199,15 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                   <span className="reg-day-pill">Sub event {i + 1}</span>
                   <span dir="rtl" lang="ar" className="reg-label-ar">الحدث الفرعي {i + 1}</span>
                 </div>
+                {s.station && (
+                  <div className="ev-day-goal">
+                    <span className="ev-item-label">
+                      <span>Station Name</span>
+                      <span dir="rtl" lang="ar">اسم المحطة</span>
+                    </span>
+                    <span dir="auto">{s.station}</span>
+                  </div>
+                )}
                 {/* The sub event's goal. */}
                 <div className={`ev-day-goal${s.title ? '' : ' is-empty'}`}>
                   <span className="ev-item-label">
@@ -208,11 +218,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 </div>
                 <div className="ev-day-when">
                   <span dir="rtl" lang="ar"><CalendarIcon size={16} /> {arDate(s.date)}</span>
-                  <ul className="ev-day-times" aria-label="Time slots">
-                    {sortedTimes(s.times).map((t, k) => (
-                      <li key={k} className="ev-day-time"><ClockIcon size={16} /> {formatRange(t)}</li>
-                    ))}
-                  </ul>
+                  <TimeSlotList times={s.times} icons className="ev-day-times" />
                 </div>
               </li>
             ))}
@@ -243,11 +249,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                     Sub event {i + 1}
                     {day && (
                       <small className="muted">
-                        {day.title ? ` · ${day.title}` : ''} · <span dir="rtl">{arDate(day.date)}</span> · {formatTimes(day)}
+                        {subEventName(day) ? ` · ${subEventName(day)}` : ''} · <span dir="rtl">{arDate(day.date)}</span>
                       </small>
                     )}
                   </h3>
                 )}
+                {multiDay && day && <TimeSlotList times={day.times} icons className="day-plan-times" />}
                 <div className="ev-leaders">
                   {plan.leaders.length > 0 && (
                     <Item en={plan.leaders.length > 1 ? 'Leaders' : 'Leader'} ar="القائد">{names(plan.leaders)}</Item>

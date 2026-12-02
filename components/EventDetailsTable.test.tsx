@@ -22,9 +22,33 @@ describe('EventDetailsTable', () => {
     );
     expect(screen.getByText('الحدث الفرعي 1')).toBeInTheDocument();
     expect(screen.getByText('الحدث الفرعي 2')).toBeInTheDocument();
-    expect(screen.getByText('10:00 AM – 11:00 AM, 6:00 PM – 7:00 PM')).toBeInTheDocument();
-    expect(screen.getByText('4:00 PM – 5:00 PM')).toBeInTheDocument();
+    // One time slot per line, earliest first.
+    const [first, second] = screen.getAllByRole('list', { name: 'Time slots' });
+    expect(Array.from(first.querySelectorAll('li'), (li) => li.textContent)).toEqual(['10:00 AM – 11:00 AM', '6:00 PM – 7:00 PM']);
+    expect(Array.from(second.querySelectorAll('li'), (li) => li.textContent)).toEqual(['4:00 PM – 5:00 PM']);
     expect(screen.getByText(/Reflection 1 —/)).toBeInTheDocument();
+  });
+
+  it('shows the station name and each time slot’s area', () => {
+    render(
+      <EventDetailsTable
+        event={{
+          title: 'A',
+          event_date: '2026-12-20',
+          schedule: [
+            subEvent('2026-12-20', 'Reflection 1', [
+              { from: '10:00', to: '11:00', area: 'Hall 1' },
+              { from: '12:00', to: '13:00' },
+            ], 'Station A'),
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText('اسم المحطة:')).toBeInTheDocument();
+    expect(screen.getByText('Station A')).toBeInTheDocument();
+    const slots = screen.getByRole('list', { name: 'Time slots' }).querySelectorAll('li');
+    expect(slots[0]).toHaveTextContent('10:00 AM – 11:00 AM · Hall 1');
+    expect(slots[1]).toHaveTextContent(/^12:00 PM – 1:00 PM$/);
   });
 
   it('labels a single sub event as date and time, and reads older entries', () => {

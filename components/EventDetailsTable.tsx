@@ -1,4 +1,5 @@
-import { formatTimes, parseSchedule } from '@/lib/schedule';
+import { parseSchedule } from '@/lib/schedule';
+import TimeSlotList from '@/components/TimeSlotList';
 
 /** The Event Registration details of an event (what the table shows). */
 export type EventDetails = {
@@ -45,13 +46,19 @@ export default function EventDetailsTable({ event }: { event: EventDetails }) {
   add('البريد الإلكتروني', event.email && <a href={`mailto:${event.email}`} dir="ltr">{event.email}</a>, event.email);
   if (days.length) {
     days.forEach((d, i) => {
-      const title = d.title ? `${d.title} — ` : '';
       rows.push({
         label: days.length > 1 ? `الحدث الفرعي ${i + 1}` : 'التاريخ والوقت',
         value: (
           <>
-            {title}{arDate(d.date)}
-            <span className="event-table-time" dir="ltr">{formatTimes(d)}</span>
+            {d.station && (
+              <span className="event-table-station">
+                <span className="event-table-sublabel">اسم المحطة:</span> <span dir="auto">{d.station}</span>
+              </span>
+            )}
+            {d.title ? `${d.title} — ` : ''}{arDate(d.date)}
+            <div dir="ltr" className="event-table-time">
+              <TimeSlotList times={d.times} />
+            </div>
           </>
         ),
       });
