@@ -86,20 +86,26 @@ const time12 = (hhmm: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-/** One sub event: a date, its goal and time slots (older events: only from / to). */
-type Range = { from: string; to: string };
-type Slot = { date: string; from: string; to: string; title?: string; times?: Range[] };
+/** One sub event: a date, station name, goal and time slots, each with an area (older events: only from / to). */
+type Range = { from: string; to: string; area?: string };
+type Slot = { date: string; from: string; to: string; title?: string; station?: string; times?: Range[] };
 const slotsOf = (schedule: unknown): Slot[] =>
   Array.isArray(schedule)
     ? schedule.filter((s): s is Slot => !!s && typeof s === 'object' && 'date' in s && 'from' in s && 'to' in s)
     : [];
-/** A sub event's time slots: "4:30 PM – 6:00 PM, 7:00 PM – 8:00 PM". */
+/** A sub event's time slots (plain text): "4:30 PM – 6:00 PM (Hall 1), 7:00 PM – 8:00 PM". */
 const timesOf = (s: Slot) => {
-  const list = Array.isArray(s.times) && s.times.length ? s.times : [{ from: s.from, to: s.to }];
+  const list: Range[] = Array.isArray(s.times) && s.times.length ? s.times : [{ from: s.from, to: s.to }];
   return [...list]
     .sort((a, b) => String(a.from).localeCompare(String(b.from)))
-    .map((t) => `${time12(String(t.from))} – ${time12(String(t.to))}`)
+    .map((t) => `${time12(String(t.from))} – ${time12(String(t.to))}${filled(t.area) ? ` (${String(t.area).trim()})` : ''}`)
     .join(', ');
+};
+
+/** "Station 1 · Reflection 1 — " (plain text; '' when neither is set). */
+const nameOf = (s: Slot) => {
+  const name = [s.station, s.title].filter(filled).map((v) => String(v).trim()).join(' · ');
+  return name ? `${name} — ` : '';
 };
 
 const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== '';
@@ -130,11 +136,10 @@ function detailRows(event: StatusEmailEvent): [string, string, string][] {
     slots.forEach((s, i) => {
       const label = slots.length > 1 ? `الحدث الفرعي ${i + 1}` : 'التاريخ والوقت';
       const times = timesOf(s);
-      const goal = filled(s.title) ? `${esc(s.title)} — ` : '';
       rows.push([
         label,
-        `${goal}${esc(arDate(s.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
-        `${filled(s.title) ? `${s.title} — ` : ''}${arDate(s.date)} ${times}`,
+        `${esc(nameOf(s))}${esc(arDate(s.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${esc(times)}</span>`,
+        `${nameOf(s)}${arDate(s.date)} ${times}`,
       ]);
     });
   } else {
@@ -376,10 +381,12 @@ function buildAssignmentEmail(
   const teamRows: [string, string, string][] = [['دورك', `${roleAr} · <span dir="ltr">${roleEn}</span>`, `${roleAr} (${roleEn})`]];
   if (multiDay && day) {
     const times = timesOf(day);
+    const name = [day.station, day.title].filter(filled).map((v) => String(v).trim()).join(' · ');
+    const named = name ? ` · ${name}` : '';
     teamRows.push([
       'الحدث الفرعي',
-      `${a.dayIndex + 1}${filled(day.title) ? ` · ${esc(day.title)}` : ''}: ${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${times}</span>`,
-      `${a.dayIndex + 1}${filled(day.title) ? ` · ${day.title}` : ''}: ${arDate(day.date)} ${times}`,
+      `${a.dayIndex + 1}${esc(named)}: ${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${esc(times)}</span>`,
+      `${a.dayIndex + 1}${named}: ${arDate(day.date)} ${times}`,
     ]);
   }
   if (a.leaders.length) {

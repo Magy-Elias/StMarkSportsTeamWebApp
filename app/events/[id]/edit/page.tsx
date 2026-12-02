@@ -36,8 +36,8 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
   // Older events without sub events: one on the event's date, times to fill in.
   const saved = parseSchedule(data.schedule);
   const days: Day[] = saved.length
-    ? saved.map((s) => ({ date: s.date, title: s.title ?? '', times: s.times }))
-    : [{ date: text(data.event_date), title: '', times: [{ from: '', to: '' }] }];
+    ? saved.map((s) => ({ date: s.date, station: s.station ?? '', title: s.title ?? '', times: s.times.map((t) => ({ ...t, area: t.area ?? '' })) }))
+    : [{ date: text(data.event_date), station: '', title: '', times: [{ from: '', to: '', area: '' }] }];
 
   return <RegistrationForm edit={{ id, values, days }} />;
 }

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
-import { formatRange, formatTimes, orderedTimes, parseSchedule, type ScheduleSlot, type TimeRange } from '@/lib/schedule';
+import { formatRange, formatTimes, orderedTimes, parseSchedule, subEventName, type ScheduleSlot, type TimeRange } from '@/lib/schedule';
 import { names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import { CONFERENCE_COLUMNS, conferenceOf, type Conference } from '@/lib/conferences';
 import EventsDateFilter from '@/components/EventsDateFilter';
@@ -224,7 +224,7 @@ export default async function EventsPage({
                     <tr key={`${event.id}-${dayIndex}`}>
                       <td data-label="Event">
                         <Link href={`/events/${event.id}`} dir="auto">{event.title}</Link>
-                        {day?.title && <span className="leaders-sub" dir="auto">{day.title}</span>}
+                        {subEventName(day) && <span className="leaders-sub" dir="auto">{subEventName(day)}</span>}
                       </td>
                       <td data-label="Leaders" dir="auto">{names(plan?.leaders) || <span className="muted">—</span>}</td>
                       <td data-label="Co-Leaders" dir="auto">{names(plan?.co_leaders) || <span className="muted">—</span>}</td>
@@ -299,7 +299,7 @@ export default async function EventsPage({
                 {days.length ? (
                   days.map((d, i) => (
                     <li key={i}>
-                      <ClockIcon size={16} /> {d.title ? `${d.title} · ` : ''}{formatDate(d.date)} · <span dir="ltr">{formatTimes(d)}</span>
+                      <ClockIcon size={16} /> {subEventName(d) ? `${subEventName(d)} · ` : ''}{formatDate(d.date)} · <span dir="ltr">{formatTimes(d)}</span>
                     </li>
                   ))
                 ) : (

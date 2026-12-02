@@ -204,6 +204,37 @@ describe('Event Registration: sub events', () => {
     expect(router.replace).toHaveBeenCalledWith(`/event-registration/submitted?id=${row.id}`);
   });
 
+  it('saves the station name and each time slot’s area (both optional)', async () => {
+    render(<RegistrationForm />);
+    fillDetails();
+    fillSub(0, 'Reflection 1', D1);
+    const sub = subEvents()[0];
+    // Station Name comes before Goal.
+    const station = within(sub).getByPlaceholderText('e.g. Station 1');
+    const goal = within(sub).getByPlaceholderText('e.g. Reflection 1');
+    expect(station.compareDocumentPosition(goal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    change(station, '  Station A ');
+    fireEvent.click(within(sub).getByRole('button', { name: /add time slot/i }));
+    const [area1, area2] = slotRows(sub).map((r) => within(r).getByPlaceholderText('e.g. Hall 1'));
+    change(area1, 'Hall 1');
+    change(area2, '   ');
+    fireEvent.click(submit());
+    await waitFor(() => expect(db.insert).toHaveBeenCalledTimes(1));
+    expect(db.insert.mock.calls[0][0].schedule).toEqual([
+      {
+        date: D1,
+        station: 'Station A',
+        title: 'Reflection 1',
+        from: '15:00',
+        to: '16:00',
+        times: [
+          { from: '15:00', to: '16:00', area: 'Hall 1' },
+          { from: '15:00', to: '16:00' },
+        ],
+      },
+    ]);
+  });
+
   it('shows the save error and stays on the form', async () => {
     db.error = { message: 'boom' };
     render(<RegistrationForm />);
@@ -233,13 +264,14 @@ describe('Edit event: sub events', () => {
   const days: Day[] = [
     {
       date: '2020-05-01',
+      station: '',
       title: 'Reflection 1',
       times: [
         { from: '10:00', to: '11:00' },
         { from: '12:00', to: '13:00' },
       ],
     },
-    { date: '2020-05-01', title: 'Reflection 2', times: [{ from: '16:00', to: '17:00' }] },
+    { date: '2020-05-01', station: 'Station B', title: 'Reflection 2', times: [{ from: '16:00', to: '17:00', area: 'Hall 1' }] },
   ];
 
   it('starts filled in with every sub event and time slot', () => {
@@ -249,6 +281,12 @@ describe('Edit event: sub events', () => {
     expect(slotRows(subEvents()[1])).toHaveLength(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(submit()).toBeEnabled();
+  });
+
+  it('shows the saved station name and areas', () => {
+    render(<RegistrationForm edit={{ id: 'e1', values, days }} />);
+    expect(within(subEvents()[1]).getByPlaceholderText('e.g. Station 1')).toHaveValue('Station B');
+    expect(within(slotRows(subEvents()[1])[0]).getByPlaceholderText('e.g. Hall 1')).toHaveValue('Hall 1');
   });
 
   it('saves without changes and sends no update email', async () => {
@@ -267,7 +305,7 @@ describe('Edit event: sub events', () => {
     fireEvent.click(submit());
     await waitFor(() => expect(db.update).toHaveBeenCalledTimes(1));
     expect(db.update.mock.calls[0][0].schedule[1].times).toEqual([
-      { from: '16:00', to: '17:00' },
+      { from: '16:00', to: '17:00', area: 'Hall 1' },
       { from: '15:00', to: '16:00' },
     ]);
     expect(notify.sendEventUpdatedEmails).toHaveBeenCalledWith('e1', [expect.any(String)]);

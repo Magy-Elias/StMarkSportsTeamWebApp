@@ -1,28 +1,44 @@
 // An event's sub events (Event Registration "Schedule"), stored in the
 // `schedule` column, one entry per sub event:
-//   [{ "date": "2026-11-20", "title": "Reflection 1",
-//      "times": [{ "from": "16:30", "to": "18:00" }, { "from": "19:00", "to": "20:00" }],
+//   [{ "date": "2026-11-20", "station": "Station A", "title": "Reflection 1",
+//      "times": [{ "from": "16:30", "to": "18:00", "area": "Hall 1" }, { "from": "19:00", "to": "20:00" }],
 //      "from": "16:30", "to": "18:00" }]
 // A sub event has one date (two sub events may share a date) and one or more
 // time slots. `from` / `to` repeat the first time slot, for older readers;
-// events saved before time slots only have `from` / `to`.
+// events saved before time slots only have `from` / `to`. `station` (station
+// name) and each slot's `area` are optional and left out when empty.
 // Times are stored as 24-hour "HH:MM" and shown as 12-hour with AM/PM.
 
-export type TimeRange = { from: string; to: string };
+/** One time slot; `area` = where it takes place (optional). */
+export type TimeRange = { from: string; to: string; area?: string };
 
 /** One sub event. `times` always has at least one slot once parsed. */
-export type ScheduleSlot = { date: string; from: string; to: string; title?: string; times: TimeRange[] };
+export type ScheduleSlot = { date: string; from: string; to: string; title?: string; station?: string; times: TimeRange[] };
 
 const isRange = (v: unknown): v is TimeRange => typeof v === 'object' && v !== null && 'from' in v && 'to' in v;
 
-/** A sub event to save: date, goal and its time slots (`from` / `to` = first slot). */
-export const subEvent = (date: string, title: string, times: TimeRange[]): ScheduleSlot => ({
-  date,
-  title,
-  from: times[0]?.from ?? '',
-  to: times[0]?.to ?? '',
-  times,
-});
+/** A time slot to save; an empty area is left out. */
+const timeSlot = ({ from, to, area }: TimeRange): TimeRange => {
+  const a = area?.trim();
+  return a ? { from, to, area: a } : { from, to };
+};
+
+/**
+ * A sub event to save: date, goal, time slots (`from` / `to` = first slot)
+ * and station name (left out when empty).
+ */
+export const subEvent = (date: string, title: string, times: TimeRange[], station = ''): ScheduleSlot => {
+  const slots = times.map(timeSlot);
+  const name = station.trim();
+  return {
+    date,
+    ...(name ? { station: name } : {}),
+    title,
+    from: slots[0]?.from ?? '',
+    to: slots[0]?.to ?? '',
+    times: slots,
+  };
+};
 
 const isSlot = (v: unknown): v is ScheduleSlot =>
   typeof v === 'object' && v !== null && 'date' in v && 'from' in v && 'to' in v;
@@ -41,9 +57,15 @@ export function parseSchedule(value: unknown): ScheduleSlot[] {
   return raw.filter(isSlot).map((s) => {
     const saved = (s as { times?: unknown }).times;
     const times = Array.isArray(saved)
-      ? saved.filter(isRange).map((t) => ({ from: String(t.from), to: String(t.to) }))
+      ? saved.filter(isRange).map((t) => ({ from: String(t.from), to: String(t.to), area: typeof t.area === 'string' ? t.area : '' }))
       : [];
-    return subEvent(String(s.date), String(s.title || ''), times.length ? times : [{ from: String(s.from), to: String(s.to) }]);
+    const station = (s as { station?: unknown }).station;
+    return subEvent(
+      String(s.date),
+      String(s.title || ''),
+      times.length ? times : [{ from: String(s.from), to: String(s.to) }],
+      typeof station === 'string' ? station : '',
+    );
   });
 }
 
@@ -70,9 +92,16 @@ export const formatRange = (s: Pick<ScheduleSlot, 'from' | 'to'>) => {
   return `${formatTime(from)} – ${formatTime(to)}`;
 };
 
-/** A sub event's time slots, earliest first: "4:30 PM – 6:00 PM, 7:00 PM – 8:00 PM". */
+/** "4:30 PM – 6:00 PM (Hall 1)"; no brackets when there's no area. */
+export const formatSlot = (t: TimeRange) => `${formatRange(t)}${t.area ? ` (${t.area})` : ''}`;
+
+/** A sub event's time slots, earliest first: "4:30 PM – 6:00 PM (Hall 1), 7:00 PM – 8:00 PM". */
 export const formatTimes = (s: Pick<ScheduleSlot, 'times'>) =>
-  sortedTimes(s.times).map(formatRange).join(', ');
+  sortedTimes(s.times).map(formatSlot).join(', ');
+
+/** "Station A · Reflection 1" (whichever is set; '' when neither). */
+export const subEventName = (s: Pick<ScheduleSlot, 'station' | 'title'> | undefined) =>
+  [s?.station, s?.title].filter(Boolean).join(' · ');
 
 /** Time slots in start-time order (see orderedTimes). */
 export const sortedTimes = (times: TimeRange[]) =>

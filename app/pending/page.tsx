@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase/client';
 import DeclineDialog from '@/components/DeclineDialog';
 import { useIsAdmin } from '@/components/ViewerProvider';
 import { sendStatusEmail, type EmailResult } from '@/lib/notify';
-import { formatTimes, parseSchedule, type ScheduleSlot } from '@/lib/schedule';
+import { formatTimes, parseSchedule, subEventName, type ScheduleSlot } from '@/lib/schedule';
 import { CalendarIcon, CheckIcon, ClockIcon, CloseIcon, EyeIcon, GamesIcon, MailIcon, PhoneIcon, PinIcon, UserIcon } from '@/components/icons';
 
 type PendingEvent = {
@@ -129,7 +129,7 @@ export default function Pending() {
               <ul className="meta-list">
                 <li><CalendarIcon size={16} /> {formatDate(ev.event_date)}</li>
                 {slots.map((s, i) => (
-                  <li key={i}><ClockIcon size={16} /> {s.title ? `${s.title} · ` : ''}{formatDate(s.date)} · <span dir="ltr">{formatTimes(s)}</span></li>
+                  <li key={i}><ClockIcon size={16} /> {subEventName(s) ? `${subEventName(s)} · ` : ''}{formatDate(s.date)} · <span dir="ltr">{formatTimes(s)}</span></li>
                 ))}
                 {ev.location && <li><PinIcon size={16} /> <span dir="auto">{ev.location}</span></li>}
                 {ev.responsible_person && <li><UserIcon size={16} /> <span dir="auto">{ev.responsible_person}</span></li>}

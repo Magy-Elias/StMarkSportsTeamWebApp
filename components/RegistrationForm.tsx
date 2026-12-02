@@ -30,10 +30,10 @@ const CATEGORIES = [
 const MIN_DAYS_AHEAD = 14;
 
 /** One sub event in the form: a date (two sub events may share one), its goal and 1+ time slots. */
-export type Day = { date: string; title: string; times: TimeRange[] };
-const newSlot = (): TimeRange => ({ from: '15:00', to: '16:00' });
-const newDay = (): Day => ({ date: '', title: '', times: [newSlot()] });
-const toSchedule = (days: Day[]): ScheduleSlot[] => days.map((d) => subEvent(d.date, d.title.trim(), d.times));
+export type Day = { date: string; station: string; title: string; times: TimeRange[] };
+const newSlot = (): TimeRange => ({ from: '15:00', to: '16:00', area: '' });
+const newDay = (): Day => ({ date: '', station: '', title: '', times: [newSlot()] });
+const toSchedule = (days: Day[]): ScheduleSlot[] => days.map((d) => subEvent(d.date, d.title.trim(), d.times, d.station));
 
 const EMPTY = {
   /** 'one_day' or 'conference' (required, no default). */
@@ -152,7 +152,7 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
   const set = (key: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
 
-  const setDay = (i: number, key: 'date' | 'title') => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const setDay = (i: number, key: 'date' | 'station' | 'title') => (e: React.ChangeEvent<HTMLInputElement>) =>
     setDays((all) => all.map((d, j) => (j === i ? { ...d, [key]: e.target.value } : d)));
 
   /** Change, add or remove one of a sub event's time slots. */
@@ -416,6 +416,9 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
                   <span className="reg-day-pill">Sub event {i + 1}</span>
                   <span dir="rtl" lang="ar" className="reg-label-ar">الحدث الفرعي {i + 1}</span>
                 </div>
+                <Field en="Station Name" ar="اسم المحطة">
+                  <input value={d.station} onChange={setDay(i, 'station')} placeholder="e.g. Station 1" />
+                </Field>
                 <div className="reg-grid">
                   <Field en="Goal" ar="الهدف" required>
                     <input value={d.title} onChange={setDay(i, 'title')} placeholder="e.g. Reflection 1" required />
@@ -445,6 +448,9 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
                       </Field>
                       <Field en="To" ar="إلى" required>
                         <input type="time" value={t.to} onChange={setSlot(i, k, 'to')} aria-invalid={slotTooEarly(t)} required />
+                      </Field>
+                      <Field en="Area" ar="المكان" className="reg-slot-area">
+                        <input value={t.area ?? ''} onChange={setSlot(i, k, 'area')} placeholder="e.g. Hall 1" />
                       </Field>
                       {d.times.length > 1 && (
                         <button

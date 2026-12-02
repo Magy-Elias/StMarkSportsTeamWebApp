@@ -329,6 +329,9 @@ main.no-sidebar { margin-left: 0; }
 .day-plan { display: flex; flex-direction: column; gap: 14px; }
 .day-plan + .day-plan { padding-top: 20px; border-top: 1px solid var(--border); }
 .day-plan-title { margin: 0; font-size: 1.1rem; }
+.day-plan-head { display: flex; flex-direction: column; gap: 6px; }
+.day-plan-times { color: var(--muted); font-weight: 500; }
+.day-plan-view > .day-plan-times { margin: -4px 0 4px; }
 
 /* Form 1: date + from/to rows */
 .schedule { display: flex; flex-direction: column; gap: 10px; }
@@ -824,7 +827,14 @@ main.no-sidebar { margin-left: 0; }
 .event-table tr:last-child th, .event-table tr:last-child td { border-bottom: none; }
 .event-table th { width: 38%; font-weight: 500; color: var(--muted); font-size: 0.92rem; }
 .event-table td { font-weight: 600; white-space: pre-wrap; }
-.event-table-time { display: block; font-weight: 500; color: var(--muted); }
+.event-table-time { display: block; font-weight: 500; color: var(--muted); white-space: normal; margin-top: 4px; }
+.event-table-station { display: block; margin-bottom: 2px; }
+.event-table-sublabel { font-weight: 500; color: var(--muted); }
+
+/* A sub event's time slots, one per line (TimeSlotList). */
+.time-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.time-slot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.time-slot-area { color: var(--color-navy); font-weight: 600; }
 @media (max-width: 480px) {
   .event-table th { width: 42%; padding: 9px 12px; }
   .event-table td { padding: 9px 12px; }
@@ -940,7 +950,8 @@ main.no-sidebar { margin-left: 0; }
 /* A sub event's time slots: numbered From / To rows, × to remove, "+ Add time slot". */
 .reg-slots { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 16px; background: #F5F8FC; }
 .reg-slots-header { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; font-size: 1.05rem; }
-.reg-slot { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 44px; align-items: end; gap: 14px; }
+.reg-slot { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) 44px; align-items: end; gap: 14px; }
+.reg-slot-remove { grid-column: 5; grid-row: 1; }
 .reg-slot-n {
   width: 30px; height: 30px; margin-bottom: 14px; border-radius: 50%; display: grid; place-items: center;
   background: var(--color-navy); color: #fff; font-size: 0.9rem; font-weight: 700;
@@ -1005,7 +1016,10 @@ main.no-sidebar { margin-left: 0; }
   .reg-stepper button { width: 46px; height: 46px; }
   .reg-day { padding: 18px 16px 20px; }
   .reg-slots { padding: 14px 12px; }
+  /* Phones: From / To on one line, Area under them. */
   .reg-slot { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 8px; }
+  .reg-slot-area { grid-column: 2 / 4; grid-row: 2; }
+  .reg-slot-remove { grid-column: 4; grid-row: 1; }
   .reg-slot .reg-field input { padding: 12px 8px; }
   .reg-slot-remove { width: 36px; height: 36px; margin-bottom: 8px; }
   .reg-slot-n { width: 24px; height: 24px; font-size: 0.8rem; margin-bottom: 14px; }
@@ -1330,7 +1344,7 @@ main { min-height: 100dvh; }
 .ev-day-when { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .ev-day-time { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 500; }
 .ev-day-when > span { display: inline-flex; align-items: center; gap: 6px; }
-.ev-day-times { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ev-day-times { margin-top: 4px; color: var(--muted); font-weight: 500; }
 .ev-day-goal { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--color-blue-tint); font-weight: 600; }
 .ev-day-goal.is-empty { background: transparent; border: 1px dashed var(--border-strong); color: var(--muted); font-weight: 500; }
 
