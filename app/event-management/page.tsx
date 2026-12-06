@@ -10,9 +10,10 @@ import { DAY_PLAN_COLUMNS, emptyDayPlan, leadsDay, MAX_CO_LEADERS, MAX_LEADERS, 
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import { parseSchedule, subEventName, type ScheduleSlot } from '@/lib/schedule';
 import TimeSlotList from '@/components/TimeSlotList';
-import { EditIcon, MailIcon, TrashIcon } from '@/components/icons';
+import { EditIcon, FileIcon, MailIcon, TrashIcon } from '@/components/icons';
 import { sendAssignmentEmails, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
+import { isWebLink, uploadGamePdf } from '@/lib/gameFiles';
 
 // Flow:
 //   1. The admin (or, for Conference events, the conference leader) assigns
@@ -24,7 +25,18 @@ import GameCard from '@/components/GameCard';
 // (assign_day_leaders / save_day_games in the roles migration).
 
 /** `saved` is UI-only: a saved game shows as a card, an unsaved one as its form. */
-type GameForm = { leader: string; name: string; description: string; tools: string; saved: boolean };
+type GameForm = {
+  leader: string;
+  name: string;
+  description: string;
+  tools: string;
+  /** Attached PDF ('' = none) and its file name. */
+  pdf_url: string;
+  pdf_name: string;
+  /** Link to an image or video. */
+  media_url: string;
+  saved: boolean;
+};
 type Member = { id: string; name: string; role: string };
 /** Dropdown choices for a day (team member ids, '' = not picked yet). */
 type Picks = { leaders: string[]; co_leaders: string[] };
@@ -38,8 +50,9 @@ const savedPicks = (p: DayPlan): Picks => ({
 });
 const picked = (list: string[]) => list.filter(Boolean);
 
-const emptyGame = (): GameForm => ({ leader: '', name: '', description: '', tools: '', saved: false });
-const isEmptyGame = (g: GameForm) => [g.leader, g.name, g.description, g.tools].every((v) => v.trim() === '');
+const emptyGame = (): GameForm => ({ leader: '', name: '', description: '', tools: '', pdf_url: '', pdf_name: '', media_url: '', saved: false });
+const isEmptyGame = (g: GameForm) =>
+  [g.leader, g.name, g.description, g.tools, g.pdf_url, g.media_url].every((v) => v.trim() === '');
 const clean = (v: string) => (v.trim() === '' ? null : v.trim());
 
 /** Saved games -> form games (at least one, when the day can be edited). */
@@ -49,6 +62,9 @@ const toGameForms = (p: DayPlan | undefined, editable: boolean): GameForm[] => {
     name: g.name ?? '',
     description: g.description ?? '',
     tools: g.tools ?? '',
+    pdf_url: g.pdf_url ?? '',
+    pdf_name: g.pdf_name ?? '',
+    media_url: g.media_url ?? '',
     saved: true,
   }));
   return games.length || !editable ? games : [emptyGame()];
@@ -58,7 +74,15 @@ const toGameForms = (p: DayPlan | undefined, editable: boolean): GameForm[] => {
 const toSave = (games: GameForm[]) =>
   games
     .filter((g) => g.saved)
-    .map((g) => ({ leader: clean(g.leader), name: clean(g.name), description: clean(g.description), tools: clean(g.tools) }))
+    .map((g) => ({
+      leader: clean(g.leader),
+      name: clean(g.name),
+      description: clean(g.description),
+      tools: clean(g.tools),
+      pdf_url: clean(g.pdf_url),
+      pdf_name: clean(g.pdf_name),
+      media_url: clean(g.media_url),
+    }))
     .filter((g) => Object.values(g).some((v) => v !== null));
 
 const enDate = (iso: string) =>
@@ -115,6 +139,8 @@ function EventManagementContent() {
   const [assignEmails, setAssignEmails] = useState<Record<number, AssignmentEmailsResult | 'sending'>>({});
   // The selected event's Event Registration details, shown read-only above the plan.
   const [details, setDetails] = useState<EventDetails | null>(null);
+  /** Which game is uploading a PDF right now ("day-game"), if any. */
+  const [uploading, setUploading] = useState<string | null>(null);
   const [status, setStatus] = useState<{ state: 'idle' | 'saving' | 'error' | 'saved'; message: string | null }>({
     state: 'idle',
     message: null,
@@ -196,11 +222,29 @@ function EventManagementContent() {
     return !error;
   };
 
+  /** Change one game's form fields directly (PDF upload). */
+  const patchGame = (d: number, i: number, patch: Partial<GameForm>) =>
+    setGames((all) => all.map((list, j) => (j === d ? list.map((g, k) => (k === i ? { ...g, ...patch } : g)) : list)));
+
+  /** Attach a PDF to a game (uploaded now; saved with the game). */
+  const attachPdf = async (d: number, i: number, file: File | undefined) => {
+    if (!file) return;
+    setUploading(`${d}-${i}`);
+    setStatus({ state: 'idle', message: null });
+    const result = await uploadGamePdf(eventId, file);
+    setUploading(null);
+    if ('error' in result) return setStatus({ state: 'error', message: result.error });
+    patchGame(d, i, { pdf_url: result.url, pdf_name: result.name });
+  };
+
   /** Save one game: it turns into a card and the day's games are stored. */
   const saveGame = (d: number, i: number) => {
     const g = games[d][i];
     if (!g.name.trim() && !g.leader.trim()) {
       return setStatus({ state: 'error', message: 'Enter at least the game name or the game leader.' });
+    }
+    if (g.media_url.trim() && !isWebLink(g.media_url)) {
+      return setStatus({ state: 'error', message: 'The image / video link must start with http:// or https://' });
     }
     void persistDay(d, games[d].map((x, j) => (j === i ? { ...x, saved: true } : x)));
   };
@@ -483,8 +527,49 @@ function EventManagementContent() {
                             <span>Game Tools / Material <small className="optional">(optional)</small></span>
                             <textarea rows={2} value={g.tools} onChange={setGameField(d, i, 'tools')} />
                           </label>
+                          <div className="game-file">
+                            <span className="game-file-label">PDF <small className="optional">(optional, up to 10 MB)</small></span>
+                            {g.pdf_url ? (
+                              <div className="game-file-attached">
+                                <a href={g.pdf_url} target="_blank" rel="noopener noreferrer" dir="auto">
+                                  <FileIcon size={18} /> {g.pdf_name || 'Attached PDF'}
+                                </a>
+                                <button type="button" className="link" onClick={() => patchGame(d, i, { pdf_url: '', pdf_name: '' })}>
+                                  Remove PDF
+                                </button>
+                              </div>
+                            ) : (
+                              <label className="secondary game-file-pick">
+                                <FileIcon size={18} />
+                                {uploading === `${d}-${i}` ? 'Uploading…' : 'Attach PDF'}
+                                <input
+                                  type="file"
+                                  accept="application/pdf,.pdf"
+                                  className="sr-only"
+                                  disabled={uploading !== null}
+                                  aria-label={`Attach PDF to game ${i + 1}`}
+                                  onChange={(e) => {
+                                    void attachPdf(d, i, e.target.files?.[0]);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <label>
+                            <span>Image / Video link <small className="optional">(optional)</small></span>
+                            <input
+                              type="url"
+                              inputMode="url"
+                              dir="ltr"
+                              placeholder="https://…"
+                              value={g.media_url}
+                              onChange={setGameField(d, i, 'media_url')}
+                              aria-invalid={Boolean(g.media_url.trim()) && !isWebLink(g.media_url)}
+                            />
+                          </label>
                           <div className="game-edit-actions">
-                            <button type="button" onClick={() => saveGame(d, i)} disabled={status.state === 'saving'}>
+                            <button type="button" onClick={() => saveGame(d, i)} disabled={status.state === 'saving' || uploading === `${d}-${i}`}>
                               {status.state === 'saving' ? 'Saving…' : 'Save game'}
                             </button>
                             {(list.length > 1 || g.saved) && (

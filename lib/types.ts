@@ -7,6 +7,11 @@ export type EventGame = {
   name?: string;
   description?: string;
   tools?: string;
+  /** Attached PDF (public link in the game-files bucket) and its file name. */
+  pdf_url?: string;
+  pdf_name?: string;
+  /** Link to an image or video. */
+  media_url?: string;
 };
 
 export type Event = {
