@@ -15,11 +15,19 @@
 // Also emails team members when the admin makes them a day's Leader or
 // Co-Leader in Event Management: body { event_id, kind: "assigned", day, member_ids },
 // and an event's leaders / co-leaders when its details change: body
-// { event_id, kind: "updated", changes }.
+// { event_id, kind: "updated", changes }, and GAMES_EMAIL (default: TEAM_EMAIL)
+// when games are added / edited / deleted: body { event_id, kind: "games", day, game_changes }.
 // SUPABASE_URL and SUPABASE_ANON_KEY are provided by Supabase automatically.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildAssignmentEmail, buildNewEventEmail, buildStatusEmail, buildUpdatedEmail, LOGO_CID } from './template.ts';
+import {
+  buildAssignmentEmail,
+  buildGamesChangedEmail,
+  buildNewEventEmail,
+  buildStatusEmail,
+  buildUpdatedEmail,
+  LOGO_CID,
+} from './template.ts';
 import { LOGO_PNG_BASE64 } from './logo.ts';
 import { sendEmail } from './mailer.ts';
 
@@ -89,7 +97,14 @@ async function notifyTeam(eventId: string): Promise<Response> {
   return json(200, { sent: true, to: teamEmail() });
 }
 
-type Body = { event_id?: string; kind?: string; day?: number; member_ids?: string[]; changes?: string[] };
+type Body = {
+  event_id?: string;
+  kind?: string;
+  day?: number;
+  member_ids?: string[];
+  changes?: string[];
+  game_changes?: { action?: unknown; name?: unknown }[];
+};
 
 /** A day plan's people: lists, or the single fields from before lists. */
 function planPeople(plan: Record<string, unknown> | null | undefined) {
@@ -218,6 +233,71 @@ async function notifyUpdated(supabase: ReturnType<typeof createClient>, body: Bo
   return json(200, { sent, failed });
 }
 
+/** Who gets the "games changed" emails (secret GAMES_EMAIL; default: the team email). */
+const gamesEmail = () => Deno.env.get('GAMES_EMAIL') || teamEmail();
+const GAME_ACTIONS = new Set(['added', 'edited', 'deleted']);
+
+/**
+ * "Games changed" email to GAMES_EMAIL after someone adds, edits or deletes
+ * games of a sub event in Event Management (body { event_id, kind: "games",
+ * day, game_changes: [{ action, name }] }). Only people who may edit that sub
+ * event's games can send it (same rule as save_day_games).
+ */
+async function notifyGames(supabase: ReturnType<typeof createClient>, body: Body, userEmail: string): Promise<Response> {
+  const day = Number(body.day);
+  if (!Number.isInteger(day) || day < 0) return json(400, { error: 'day is required' });
+  const changes = (Array.isArray(body.game_changes) ? body.game_changes : [])
+    .filter((c): c is { action: 'added' | 'edited' | 'deleted'; name: string } =>
+      !!c && typeof c === 'object' && GAME_ACTIONS.has(String(c.action)) && typeof c.name === 'string')
+    .slice(0, 30)
+    .map((c) => ({ action: c.action, name: c.name.trim().slice(0, 200) || 'Game' }));
+  if (!changes.length) return json(400, { error: 'game_changes is required' });
+
+  const { data: event, error } = await supabase
+    .from('events')
+    .select(`id, day_plans, ${EVENT_COLUMNS}`)
+    .eq('id', body.event_id!)
+    .maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!event) return json(404, { error: 'Event not found' });
+  const plan = (Array.isArray(event.day_plans) ? event.day_plans[day] : null) as Record<string, unknown> | null;
+  const team = planPeople(plan);
+
+  const [{ data: manage }, { data: me }] = await Promise.all([
+    supabase.rpc('can_manage_event', { p_event_id: body.event_id }),
+    supabase.rpc('my_member_id'),
+  ]);
+  const myId = typeof me === 'string' ? me : null;
+  if (manage !== true && !(myId && (team.leaderIds.includes(myId) || team.coLeaderIds.includes(myId)))) {
+    return json(403, { error: 'Only people who can edit this sub event’s games can send this email' });
+  }
+  let by = userEmail;
+  if (myId) {
+    const { data: person } = await supabase.from('users').select('full_name').eq('id', myId).maybeSingle();
+    if (person?.full_name) by = person.full_name;
+  }
+  const games = (Array.isArray(plan?.games) ? plan.games : []).filter(
+    (g): g is Record<string, string | null> => !!g && typeof g === 'object',
+  );
+
+  const to = gamesEmail();
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const email = buildGamesChangedEmail(event, { dayIndex: day, by, changes, games }, site);
+  try {
+    await sendEmail({
+      to,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      replyTo: userEmail || undefined,
+      attachments: [{ filename: 'one99-logo.png', content: LOGO_PNG_BASE64, cid: LOGO_CID }],
+    });
+  } catch (e) {
+    return json(200, { sent: [], failed: [{ email: to, error: e instanceof Error ? e.message : String(e) }] });
+  }
+  return json(200, { sent: [to], failed: [] });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
@@ -243,6 +323,8 @@ Deno.serve(async (req) => {
   if (body.kind === 'assigned') return notifyAssigned(supabase, body);
   // Event details changed (Edit page) → email its leaders and co-leaders.
   if (body.kind === 'updated') return notifyUpdated(supabase, body);
+  // Games added / edited / deleted in Event Management → email GAMES_EMAIL.
+  if (body.kind === 'games') return notifyGames(supabase, body, userData.user.email ?? '');
 
   // Read the event as the logged-in user (the database's access rules apply).
   const { data: event, error } = await supabase

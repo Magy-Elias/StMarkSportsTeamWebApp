@@ -11,9 +11,10 @@ import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conferenc
 import { parseSchedule, subEventName, type ScheduleSlot } from '@/lib/schedule';
 import TimeSlotList from '@/components/TimeSlotList';
 import { EditIcon, FileIcon, MailIcon, TrashIcon } from '@/components/icons';
-import { sendAssignmentEmails, type AssignmentEmailsResult } from '@/lib/notify';
+import { sendAssignmentEmails, sendGamesChangedEmail, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
 import { isWebLink, uploadGamePdf } from '@/lib/gameFiles';
+import { deleteChange, gameKey, saveChange, type GameChange } from '@/lib/gameChanges';
 
 // Flow:
 //   1. The admin (or, for Conference events, the conference leader) assigns
@@ -36,6 +37,8 @@ type GameForm = {
   /** Link to an image or video. */
   media_url: string;
   saved: boolean;
+  /** gameKey() as last saved; null = new game (never saved). For the games email. */
+  original: string | null;
 };
 type Member = { id: string; name: string; role: string };
 /** Dropdown choices for a day (team member ids, '' = not picked yet). */
@@ -50,7 +53,7 @@ const savedPicks = (p: DayPlan): Picks => ({
 });
 const picked = (list: string[]) => list.filter(Boolean);
 
-const emptyGame = (): GameForm => ({ leader: '', name: '', description: '', tools: '', pdf_url: '', pdf_name: '', media_url: '', saved: false });
+const emptyGame = (): GameForm => ({ leader: '', name: '', description: '', tools: '', pdf_url: '', pdf_name: '', media_url: '', saved: false, original: null });
 const isEmptyGame = (g: GameForm) =>
   [g.leader, g.name, g.description, g.tools, g.pdf_url, g.media_url].every((v) => v.trim() === '');
 const clean = (v: string) => (v.trim() === '' ? null : v.trim());
@@ -66,7 +69,8 @@ const toGameForms = (p: DayPlan | undefined, editable: boolean): GameForm[] => {
     pdf_name: g.pdf_name ?? '',
     media_url: g.media_url ?? '',
     saved: true,
-  }));
+    original: null as string | null,
+  })).map((g) => ({ ...g, original: gameKey(g) }));
   return games.length || !editable ? games : [emptyGame()];
 };
 
@@ -93,9 +97,9 @@ const dayHeading = (i: number, d?: ScheduleSlot) =>
   [`Sub event ${i + 1}`, subEventName(d), d && enDate(d.date)].filter(Boolean).join(' · ');
 
 /** "Email sent to …" / "Email not sent: …" under Save leaders. */
-function AssignEmailNote({ result }: { result: AssignmentEmailsResult | 'sending' }) {
+function AssignEmailNote({ result, sending = 'Sending emails to the leaders…' }: { result: AssignmentEmailsResult | 'sending'; sending?: string }) {
   if (result === 'sending') {
-    return <p className="email-note leaders-legacy" role="status"><MailIcon size={16} /> Sending emails to the leaders…</p>;
+    return <p className="email-note leaders-legacy" role="status"><MailIcon size={16} /> {sending}</p>;
   }
   if (!result.ok) {
     return <p className="email-note is-failed leaders-legacy" role="status"><MailIcon size={16} /> Email not sent: {result.error}</p>;
@@ -137,6 +141,8 @@ function EventManagementContent() {
   const [manage, setManage] = useState(false);
   // Admin: result of the "you've been assigned" emails, per day.
   const [assignEmails, setAssignEmails] = useState<Record<number, AssignmentEmailsResult | 'sending'>>({});
+  /** Per sub event: the "games changed" email after the last save. */
+  const [gamesEmails, setGamesEmails] = useState<Record<number, AssignmentEmailsResult | 'sending'>>({});
   // The selected event's Event Registration details, shown read-only above the plan.
   const [details, setDetails] = useState<EventDetails | null>(null);
   /** Which game is uploading a PDF right now ("day-game"), if any. */
@@ -213,13 +219,26 @@ function EventManagementContent() {
 
   const setDayGames = (d: number, list: GameForm[]) => setGames((all) => all.map((x, j) => (j === d ? list : x)));
 
-  /** Saves one day's games (only those marked saved). */
-  const persistDay = async (d: number, list: GameForm[]) => {
+  /**
+   * Saves one day's games (only those marked saved), then emails the games
+   * inbox about `changes` (added / edited / deleted games), if any.
+   */
+  const persistDay = async (d: number, list: GameForm[], changes: GameChange[] = []) => {
     setDayGames(d, list);
     setStatus({ state: 'saving', message: null });
     const { error } = await supabase.rpc('save_day_games', { p_event_id: eventId, p_day: d, p_games: toSave(list) });
-    setStatus(error ? { state: 'error', message: error.message } : { state: 'saved', message: null });
-    return !error;
+    if (error) {
+      setStatus({ state: 'error', message: error.message });
+      return false;
+    }
+    // Saved games now match the database.
+    setGames((all) => all.map((x, j) => (j === d ? x.map((g) => (g.saved ? { ...g, original: gameKey(g) } : g)) : x)));
+    setStatus({ state: 'saved', message: null });
+    if (changes.length) {
+      setGamesEmails((all) => ({ ...all, [d]: 'sending' }));
+      void sendGamesChangedEmail(eventId, d, changes).then((result) => setGamesEmails((all) => ({ ...all, [d]: result })));
+    }
+    return true;
   };
 
   /** Change one game's form fields directly (PDF upload). */
@@ -246,16 +265,19 @@ function EventManagementContent() {
     if (g.media_url.trim() && !isWebLink(g.media_url)) {
       return setStatus({ state: 'error', message: 'The image / video link must start with http:// or https://' });
     }
-    void persistDay(d, games[d].map((x, j) => (j === i ? { ...x, saved: true } : x)));
+    const change = saveChange(g, i);
+    void persistDay(d, games[d].map((x, j) => (j === i ? { ...x, saved: true } : x)), change ? [change] : []);
   };
 
   const editGame = (d: number, i: number) => setDayGames(d, games[d].map((g, j) => (j === i ? { ...g, saved: false } : g)));
 
   const removeGame = (d: number, i: number) => {
     const g = games[d][i];
-    if (!g.saved) return setDayGames(d, games[d].filter((_, j) => j !== i));
+    // A new game that was never saved: just drop the form.
+    if (g.original === null) return setDayGames(d, games[d].filter((_, j) => j !== i));
     if (!confirm(`Delete game "${g.name || `Game ${i + 1}`}"?`)) return;
-    void persistDay(d, games[d].filter((_, j) => j !== i));
+    const change = deleteChange(g, i);
+    void persistDay(d, games[d].filter((_, j) => j !== i), change ? [change] : []);
   };
 
   /** Change one day's dropdowns. */
@@ -309,8 +331,11 @@ function EventManagementContent() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     for (const d of editableDays) {
+      const changes = games[d]
+        .map((g, i) => (!g.saved && !isEmptyGame(g) ? saveChange(g, i) : null))
+        .filter((c): c is GameChange => c !== null);
       const list = games[d].map((g) => (isEmptyGame(g) ? g : { ...g, saved: true }));
-      if (!(await persistDay(d, list))) return;
+      if (!(await persistDay(d, list, changes))) return;
     }
   };
 
@@ -585,6 +610,7 @@ function EventManagementContent() {
                       </button>
                     )}
                   </div>
+                  {gamesEmails[d] && <AssignEmailNote result={gamesEmails[d]} sending="Emailing the games update…" />}
                 </section>
               );
             })}

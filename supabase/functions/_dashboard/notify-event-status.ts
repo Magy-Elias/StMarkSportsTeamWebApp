@@ -12,7 +12,9 @@
 // someone submits Event Registration (body { event_id, kind: "submitted" }),
 // and team members when the admin makes them a day's Leader or Co-Leader
 // (body { event_id, kind: "assigned", day, member_ids }), and an event's
-// leaders / co-leaders when its details change (body { event_id, kind: "updated", changes }).
+// leaders / co-leaders when its details change (body { event_id, kind: "updated", changes }),
+// and GAMES_EMAIL (default: TEAM_EMAIL) when games are added / edited / deleted in
+// Event Management (body { event_id, kind: "games", day, game_changes }).
 // Sent over SMTP from the team's email account (e.g. Gmail). The logo is loaded
 // from SITE_URL/logo-192.png when sending and embedded in the email.
 //
@@ -21,7 +23,7 @@
 //   SMTP_PASS   Gmail App Password (Google Account → Security → App passwords)
 //   SITE_URL    the website, e.g. https://st-mark-sports-team-web-app.vercel.app
 //   optional: SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 465 — Supabase
-//   blocks 25 and 587), EMAIL_FROM, EMAIL_REPLY_TO
+//   blocks 25 and 587), EMAIL_FROM, EMAIL_REPLY_TO, TEAM_EMAIL, GAMES_EMAIL
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6.10.1';
@@ -493,6 +495,135 @@ function buildUpdatedEmail(
   return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
 }
 
+/** One change to a sub event's games, as sent by Event Management. */
+type GameChange = { action: 'added' | 'edited' | 'deleted'; name: string };
+
+/** A saved game (day_plans[i].games). */
+type EmailGame = {
+  name?: string | null;
+  leader?: string | null;
+  description?: string | null;
+  tools?: string | null;
+  pdf_url?: string | null;
+  pdf_name?: string | null;
+  media_url?: string | null;
+};
+
+const CHANGE_WORDS: Record<GameChange['action'], [string, string]> = {
+  added: ['أُضيفت', 'Added'],
+  edited: ['عُدِّلت', 'Edited'],
+  deleted: ['حُذفت', 'Deleted'],
+};
+
+/** Only web links become links in the email. */
+const webLink = (v: unknown) => (typeof v === 'string' && /^https?:\/\/\S+$/i.test(v.trim()) ? v.trim() : null);
+
+/** One game as [label, html, text] rows (empty fields left out). */
+function gameRows(g: EmailGame): [string, string, string][] {
+  const rows: [string, string, string][] = [];
+  const add = (label: string, value: unknown) => {
+    if (filled(value)) rows.push([label, esc(value), String(value)]);
+  };
+  add('اسم اللعبة', g.name);
+  add('قائد اللعبة', g.leader);
+  add('الوصف', g.description);
+  add('الأدوات', g.tools);
+  const pdf = webLink(g.pdf_url);
+  if (pdf) {
+    const name = filled(g.pdf_name) ? String(g.pdf_name) : 'PDF';
+    rows.push(['ملف PDF', `<a href="${esc(pdf)}" style="color:${BLUE};" dir="auto">${esc(name)}</a>`, `${name}: ${pdf}`]);
+  }
+  const media = webLink(g.media_url);
+  if (media) {
+    rows.push(['صورة / فيديو', `<a href="${esc(media)}" style="color:${BLUE};" dir="ltr">${esc(media)}</a>`, media]);
+  }
+  return rows;
+}
+
+/**
+ * Email to the games inbox (GAMES_EMAIL) when someone adds, edits or deletes a
+ * game in Event Management: who did it, what changed, and the sub event's
+ * games as they are now.
+ */
+function buildGamesChangedEmail(
+  event: AssignmentEmailEvent,
+  info: { dayIndex: number; by: string; changes: GameChange[]; games: EmailGame[] },
+  siteUrl: string,
+  withLogo = true,
+): StatusEmail {
+  const site = siteUrl.replace(/\/+$/, '');
+  const slots = slotsOf(event.schedule);
+  const day = slots[info.dayIndex];
+  const multiDay = slots.length > 1;
+  const dayAr = multiDay ? ` (الحدث الفرعي ${info.dayIndex + 1})` : '';
+  const dayEn = multiDay ? ` (Sub event ${info.dayIndex + 1})` : '';
+  const subject = `ONE99 Sports Team | Games updated: ${event.title}${dayEn}`;
+
+  const changeLines = info.changes.map((c) => {
+    const [ar, en] = CHANGE_WORDS[c.action];
+    return { html: `<li>${ar} <span dir="ltr">(${en})</span>: <strong dir="auto">${esc(c.name)}</strong></li>`, text: `- ${ar} (${en}): ${c.name}` };
+  });
+
+  const dayRows: [string, string, string][] = [];
+  if (day) {
+    const times = timesOf(day);
+    dayRows.push([
+      multiDay ? `الحدث الفرعي ${info.dayIndex + 1}` : 'التاريخ والوقت',
+      `${esc(nameOf(day))}${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${esc(times)}</span>`,
+      `${nameOf(day)}${arDate(day.date)} ${times}`,
+    ]);
+  }
+
+  const gamesHtml = info.games.length
+    ? info.games
+        .map(
+          (g, i) => `
+            <div style="margin:16px 0 6px;color:${NAVY};font-weight:700;font-size:14px;" dir="ltr">Game ${String(i + 1).padStart(2, '0')}</div>
+            ${tableHtml(gameRows(g))}`,
+        )
+        .join('')
+    : `<p style="margin:8px 0 0;color:${MUTED};font-size:15px;">لا توجد ألعاب الآن.</p>`;
+
+  const badge = `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#E3EEFD;color:${BLUE};font-weight:700;font-size:14px;">تحديث الألعاب · <span dir="ltr">Games updated</span></span>`;
+  const open = site
+    ? `
+      <p style="margin:22px 0 0;">
+        <a href="${site}/event-management?event=${encodeURIComponent(event.id)}" style="display:inline-block;padding:11px 22px;border-radius:10px;background:${BLUE};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;">فتح في Event Management</a>
+      </p>`
+    : '';
+  const main = `
+            ${badge}
+            <p style="margin:18px 0 0;font-size:15px;line-height:1.8;color:${NAVY};">قام <strong dir="auto">${esc(info.by)}</strong> بتحديث ألعاب حدث «${esc(event.title)}»${dayAr}.</p>
+            <ul style="margin:14px 0 0;padding:12px 30px 12px 16px;border-radius:12px;background:#FFF9EE;border:1px solid #F5DDB0;color:${NAVY};font-size:15px;line-height:1.9;">
+              ${changeLines.map((l) => l.html).join('')}
+            </ul>
+            ${dayRows.length ? `<div style="margin:24px 0 8px;color:${NAVY};font-weight:700;font-size:15px;">الحدث الفرعي</div>${tableHtml(dayRows)}` : ''}
+            <div style="margin:24px 0 0;color:${NAVY};font-weight:700;font-size:15px;">الألعاب الآن (${info.games.length})</div>
+            ${gamesHtml}
+            ${open}`;
+  const englishLine = `${esc(info.by)} updated the games of “${esc(event.title)}”${dayEn}: ${info.changes
+    .map((c) => `${CHANGE_WORDS[c.action][1].toLowerCase()} “${esc(c.name)}”`)
+    .join(', ')}.`;
+
+  const text = [
+    'ONE99 Sports Team',
+    '',
+    `قام ${info.by} بتحديث ألعاب حدث «${event.title}»${dayAr}.`,
+    '',
+    ...changeLines.map((l) => l.text),
+    ...(dayRows.length ? ['', ...dayRows.map(([label, , plain]) => `${label}: ${plain}`)] : []),
+    '',
+    `الألعاب الآن (${info.games.length}):`,
+    ...info.games.flatMap((g, i) => [
+      `Game ${String(i + 1).padStart(2, '0')}`,
+      ...gameRows(g).map(([label, , plain]) => `  ${label}: ${plain}`),
+    ]),
+    ...(site ? ['', `Event Management: ${site}/event-management?event=${event.id}`] : []),
+  ].join('\n');
+
+  return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
+}
+
 // ------------------------------------------------------------------ server ---
 
 const cors = {
@@ -591,7 +722,14 @@ async function notifyTeam(eventId: string): Promise<Response> {
   return json(200, { sent: true, to: teamEmail() });
 }
 
-type Body = { event_id?: string; kind?: string; day?: number; member_ids?: string[]; changes?: string[] };
+type Body = {
+  event_id?: string;
+  kind?: string;
+  day?: number;
+  member_ids?: string[];
+  changes?: string[];
+  game_changes?: { action?: unknown; name?: unknown }[];
+};
 
 /** A day plan's people: lists, or the single fields from before lists. */
 function planPeople(plan: Record<string, unknown> | null | undefined) {
@@ -708,6 +846,65 @@ async function notifyUpdated(supabase: ReturnType<typeof createClient>, body: Bo
   return json(200, { sent, failed });
 }
 
+/** Who gets the "games changed" emails (secret GAMES_EMAIL; default: the team email). */
+const gamesEmail = () => Deno.env.get('GAMES_EMAIL') || teamEmail();
+const GAME_ACTIONS = new Set(['added', 'edited', 'deleted']);
+
+/**
+ * "Games changed" email to GAMES_EMAIL after someone adds, edits or deletes
+ * games of a sub event in Event Management (body { event_id, kind: "games",
+ * day, game_changes: [{ action, name }] }). Only people who may edit that sub
+ * event's games can send it (same rule as save_day_games).
+ */
+async function notifyGames(supabase: ReturnType<typeof createClient>, body: Body, userEmail: string): Promise<Response> {
+  const day = Number(body.day);
+  if (!Number.isInteger(day) || day < 0) return json(400, { error: 'day is required' });
+  const changes = (Array.isArray(body.game_changes) ? body.game_changes : [])
+    .filter((c): c is { action: 'added' | 'edited' | 'deleted'; name: string } =>
+      !!c && typeof c === 'object' && GAME_ACTIONS.has(String(c.action)) && typeof c.name === 'string')
+    .slice(0, 30)
+    .map((c) => ({ action: c.action, name: c.name.trim().slice(0, 200) || 'Game' }));
+  if (!changes.length) return json(400, { error: 'game_changes is required' });
+
+  const { data: event, error } = await supabase
+    .from('events')
+    .select(`id, day_plans, ${EVENT_COLUMNS}`)
+    .eq('id', body.event_id!)
+    .maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!event) return json(404, { error: 'Event not found' });
+  const plan = (Array.isArray(event.day_plans) ? event.day_plans[day] : null) as Record<string, unknown> | null;
+  const team = planPeople(plan);
+
+  const [{ data: manage }, { data: me }] = await Promise.all([
+    supabase.rpc('can_manage_event', { p_event_id: body.event_id }),
+    supabase.rpc('my_member_id'),
+  ]);
+  const myId = typeof me === 'string' ? me : null;
+  if (manage !== true && !(myId && (team.leaderIds.includes(myId) || team.coLeaderIds.includes(myId)))) {
+    return json(403, { error: 'Only people who can edit this sub event’s games can send this email' });
+  }
+  let by = userEmail;
+  if (myId) {
+    const { data: person } = await supabase.from('users').select('full_name').eq('id', myId).maybeSingle();
+    if (person?.full_name) by = person.full_name;
+  }
+  const games = (Array.isArray(plan?.games) ? plan.games : []).filter(
+    (g): g is Record<string, string | null> => !!g && typeof g === 'object',
+  );
+
+  const to = gamesEmail();
+  const site = Deno.env.get('SITE_URL') ?? '';
+  const logo = await loadLogo(site);
+  const email = buildGamesChangedEmail(event, { dayIndex: day, by, changes, games }, site, logo !== null);
+  try {
+    await send({ to, ...email, replyTo: userEmail || undefined }, logo);
+  } catch (e) {
+    return json(200, { sent: [], failed: [{ email: to, error: e instanceof Error ? e.message : String(e) }] });
+  }
+  return json(200, { sent: [to], failed: [] });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
@@ -733,6 +930,8 @@ Deno.serve(async (req) => {
   if (body.kind === 'assigned') return notifyAssigned(supabase, body);
   // Event details changed (Edit page) → email its leaders and co-leaders.
   if (body.kind === 'updated') return notifyUpdated(supabase, body);
+  // Games added / edited / deleted in Event Management → email GAMES_EMAIL.
+  if (body.kind === 'games') return notifyGames(supabase, body, userData.user.email ?? '');
 
   const { data: event, error } = await supabase.from('events').select(EVENT_COLUMNS).eq('id', body.event_id).maybeSingle();
   if (error) return json(500, { error: error.message });
