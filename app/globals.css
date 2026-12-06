@@ -1075,7 +1075,24 @@ main.no-sidebar { margin-left: 0; }
 .game-card-label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .game-card-head .game-card-label { font-size: 0.9rem; }
 .game-card-head .game-card-label svg { color: var(--color-navy); }
-.game-card-actions { display: flex; gap: 4px; }
+.game-card-actions { display: flex; align-items: center; gap: 4px; }
+
+/* Done (marked by the games reviewer): green card, locked. */
+.game-card.is-done { background: #EDF9F2; border-color: #8BD3AE; }
+.game-card.is-done .game-card-head { background: #DDF3E7; border-bottom-color: #B7E4CB; }
+.game-card.is-done .game-card-links,
+.game-card.is-done .game-card-tools { border-top-color: #B7E4CB; }
+.game-done-badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px;
+  background: var(--success); color: #fff; font-size: 0.85rem; font-weight: 700;
+}
+.game-done-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 12px; border-radius: 999px;
+  border: 1.5px solid var(--success); background: #fff; color: var(--success); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer;
+}
+.game-done-toggle:hover:not(:disabled) { background: var(--success-tint); }
+.game-done-toggle[aria-pressed="true"] { background: var(--success); color: #fff; }
+.game-done-toggle:disabled { opacity: 0.6; cursor: progress; }
 .form button.icon-btn { background: none; color: var(--text); padding: 8px; min-height: 0; border-radius: 8px; display: inline-flex; }
 .form button.icon-btn:hover:not(:disabled) { background: var(--color-blue-tint); }
 .form button.icon-btn.danger { color: var(--muted); }

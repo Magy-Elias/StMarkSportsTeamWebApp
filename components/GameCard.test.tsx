@@ -27,3 +27,23 @@ describe('GameCard: PDF and image / video link', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });
+
+describe('GameCard: done', () => {
+  it('a done game is green with a Done badge for everyone', () => {
+    const { container } = render(<GameCard index={0} game={{ name: 'Relay', done: true }} />);
+    expect(container.querySelector('.game-card')).toHaveClass('is-done');
+    expect(screen.getByText('Done')).toBeInTheDocument();
+  });
+
+  it('a game that is not done has no badge', () => {
+    const { container } = render(<GameCard index={0} game={{ name: 'Relay' }} />);
+    expect(container.querySelector('.game-card')).not.toHaveClass('is-done');
+    expect(screen.queryByText('Done')).not.toBeInTheDocument();
+  });
+
+  it('the reviewer’s button replaces the badge', () => {
+    render(<GameCard index={0} game={{ name: 'Relay', done: true }} doneControl={<button type="button">Toggle</button>} />);
+    expect(screen.getByRole('button', { name: 'Toggle' })).toBeInTheDocument();
+    expect(screen.queryByText('Done')).not.toBeInTheDocument();
+  });
+});

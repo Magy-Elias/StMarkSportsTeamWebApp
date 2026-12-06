@@ -10,9 +10,10 @@ import { DAY_PLAN_COLUMNS, emptyDayPlan, leadsDay, MAX_CO_LEADERS, MAX_LEADERS, 
 import { CONFERENCE_COLUMNS, conferenceOf, formatConferenceDates, type Conference } from '@/lib/conferences';
 import { parseSchedule, subEventName, type ScheduleSlot } from '@/lib/schedule';
 import TimeSlotList from '@/components/TimeSlotList';
-import { EditIcon, FileIcon, MailIcon, TrashIcon } from '@/components/icons';
+import { CheckIcon, EditIcon, FileIcon, MailIcon, TrashIcon } from '@/components/icons';
 import { sendAssignmentEmails, sendGamesChangedEmail, type AssignmentEmailsResult } from '@/lib/notify';
 import GameCard from '@/components/GameCard';
+import type { EventGame } from '@/lib/types';
 import { isWebLink, uploadGamePdf } from '@/lib/gameFiles';
 import { deleteChange, gameKey, saveChange, type GameChange } from '@/lib/gameChanges';
 
@@ -27,6 +28,10 @@ import { deleteChange, gameKey, saveChange, type GameChange } from '@/lib/gameCh
 
 /** `saved` is UI-only: a saved game shows as a card, an unsaved one as its form. */
 type GameForm = {
+  /** The game's id in the database ('' until first saved). */
+  id: string;
+  /** Marked done by the games reviewer: shown green, can't be edited or deleted. */
+  done: boolean;
   leader: string;
   name: string;
   description: string;
@@ -53,7 +58,7 @@ const savedPicks = (p: DayPlan): Picks => ({
 });
 const picked = (list: string[]) => list.filter(Boolean);
 
-const emptyGame = (): GameForm => ({ leader: '', name: '', description: '', tools: '', pdf_url: '', pdf_name: '', media_url: '', saved: false, original: null });
+const emptyGame = (): GameForm => ({ id: '', done: false, leader: '', name: '', description: '', tools: '', pdf_url: '', pdf_name: '', media_url: '', saved: false, original: null });
 const isEmptyGame = (g: GameForm) =>
   [g.leader, g.name, g.description, g.tools, g.pdf_url, g.media_url].every((v) => v.trim() === '');
 const clean = (v: string) => (v.trim() === '' ? null : v.trim());
@@ -61,6 +66,8 @@ const clean = (v: string) => (v.trim() === '' ? null : v.trim());
 /** Saved games -> form games (at least one, when the day can be edited). */
 const toGameForms = (p: DayPlan | undefined, editable: boolean): GameForm[] => {
   const games = (p?.games ?? []).map((g) => ({
+    id: g.id ?? '',
+    done: g.done === true,
     leader: g.leader ?? '',
     name: g.name ?? '',
     description: g.description ?? '',
@@ -74,20 +81,24 @@ const toGameForms = (p: DayPlan | undefined, editable: boolean): GameForm[] => {
   return games.length || !editable ? games : [emptyGame()];
 };
 
-/** Form games -> games to save (only saved ones; empty ones left out). */
+/** The forms that get saved: marked saved and not empty (same order as toSave). */
+const formsToSave = (games: GameForm[]) => games.filter((g) => g.saved && !isEmptyGame(g));
+
+/**
+ * Form games -> games to save. The id tells the database which saved game
+ * this is (done games are kept as they were saved, whatever is sent).
+ */
 const toSave = (games: GameForm[]) =>
-  games
-    .filter((g) => g.saved)
-    .map((g) => ({
-      leader: clean(g.leader),
-      name: clean(g.name),
-      description: clean(g.description),
-      tools: clean(g.tools),
-      pdf_url: clean(g.pdf_url),
-      pdf_name: clean(g.pdf_name),
-      media_url: clean(g.media_url),
-    }))
-    .filter((g) => Object.values(g).some((v) => v !== null));
+  formsToSave(games).map((g) => ({
+    id: g.id || null,
+    leader: clean(g.leader),
+    name: clean(g.name),
+    description: clean(g.description),
+    tools: clean(g.tools),
+    pdf_url: clean(g.pdf_url),
+    pdf_name: clean(g.pdf_name),
+    media_url: clean(g.media_url),
+  }));
 
 const enDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -145,6 +156,10 @@ function EventManagementContent() {
   const [gamesEmails, setGamesEmails] = useState<Record<number, AssignmentEmailsResult | 'sending'>>({});
   // The selected event's Event Registration details, shown read-only above the plan.
   const [details, setDetails] = useState<EventDetails | null>(null);
+  /** Whether I'm the games reviewer (the only one who can mark games done). */
+  const [reviewer, setReviewer] = useState(false);
+  /** Which game's done mark is being saved ("day-game"), if any. */
+  const [marking, setMarking] = useState<string | null>(null);
   /** Which game is uploading a PDF right now ("day-game"), if any. */
   const [uploading, setUploading] = useState<string | null>(null);
   const [status, setStatus] = useState<{ state: 'idle' | 'saving' | 'error' | 'saved'; message: string | null }>({
@@ -162,6 +177,11 @@ function EventManagementContent() {
         else setEvents(data);
       });
   }, []);
+
+  useEffect(() => {
+    if (!viewer?.id) return setReviewer(false);
+    void supabase.rpc('is_games_reviewer').then(({ data }) => setReviewer(data === true));
+  }, [viewer?.id]);
 
   // Conferences (who leads which), and the team list for the leader dropdowns.
   useEffect(() => {
@@ -226,19 +246,50 @@ function EventManagementContent() {
   const persistDay = async (d: number, list: GameForm[], changes: GameChange[] = []) => {
     setDayGames(d, list);
     setStatus({ state: 'saving', message: null });
-    const { error } = await supabase.rpc('save_day_games', { p_event_id: eventId, p_day: d, p_games: toSave(list) });
+    const { data, error } = await supabase.rpc('save_day_games', { p_event_id: eventId, p_day: d, p_games: toSave(list) });
     if (error) {
       setStatus({ state: 'error', message: error.message });
       return false;
     }
-    // Saved games now match the database.
-    setGames((all) => all.map((x, j) => (j === d ? x.map((g) => (g.saved ? { ...g, original: gameKey(g) } : g)) : x)));
+    // The database returns the saved games in the same order: take their ids
+    // (new games get one) and done marks. Saved games now match the database.
+    // A done game is kept as it was saved, so show the database's version (in
+    // case it was marked done while someone still had its form open).
+    const stored = (Array.isArray(data) ? data : []) as EventGame[];
+    const fromDb = new Map(formsToSave(list).map((g, k) => [g, stored[k]]));
+    setGames((all) =>
+      all.map((x, j) =>
+        j === d
+          ? x.map((g) => {
+              if (!g.saved) return g;
+              const row = fromDb.get(g);
+              if (row?.done) {
+                const [kept] = toGameForms({ ...emptyDayPlan(), games: [row] }, false);
+                return kept;
+              }
+              return { ...g, id: row?.id ?? g.id, done: false, original: gameKey(g) };
+            })
+          : x,
+      ),
+    );
     setStatus({ state: 'saved', message: null });
     if (changes.length) {
       setGamesEmails((all) => ({ ...all, [d]: 'sending' }));
       void sendGamesChangedEmail(eventId, d, changes).then((result) => setGamesEmails((all) => ({ ...all, [d]: result })));
     }
     return true;
+  };
+
+  /** Games reviewer: mark a saved game done (locks it, card turns green) or not done. */
+  const toggleDone = async (d: number, i: number) => {
+    const g = games[d][i];
+    if (!g.id) return;
+    setMarking(`${d}-${i}`);
+    setStatus({ state: 'idle', message: null });
+    const { error } = await supabase.rpc('set_game_done', { p_event_id: eventId, p_day: d, p_game_id: g.id, p_done: !g.done });
+    setMarking(null);
+    if (error) return setStatus({ state: 'error', message: error.message });
+    setGames((all) => all.map((x, j) => (j === d ? x.map((y) => (y.id === g.id ? { ...y, done: !g.done } : y)) : x)));
   };
 
   /** Change one game's form fields directly (PDF upload). */
@@ -361,6 +412,12 @@ function EventManagementContent() {
           ? 'Assign each sub event’s leaders and co-leaders. They (and you) can then add the games.'
           : 'You can add games on the sub events where you are a leader or co-leader, and on every event of a conference you lead.'}
       </p>
+      {reviewer && (
+        <p className="field-hint">
+          You’re the games reviewer: use <strong>Mark done</strong> on a game once it’s final. It turns green and nobody can
+          edit or delete it until you un-mark it.
+        </p>
+      )}
       <form onSubmit={onSubmit} className="form">
         <label>
           <span>Event</span>
@@ -520,8 +577,22 @@ function EventManagementContent() {
                           key={i}
                           index={i}
                           game={g}
+                          doneControl={
+                            reviewer && g.id ? (
+                              <button
+                                type="button"
+                                className="game-done-toggle"
+                                aria-pressed={g.done}
+                                disabled={marking !== null}
+                                onClick={() => void toggleDone(d, i)}
+                                title={g.done ? 'Done. Click to un-mark (unlocks editing)' : 'Mark as done (locks the game)'}
+                              >
+                                <CheckIcon size={16} /> {marking === `${d}-${i}` ? 'Saving…' : g.done ? 'Done' : 'Mark done'}
+                              </button>
+                            ) : undefined
+                          }
                           actions={
-                            editable && (
+                            editable && !g.done && (
                               <>
                                 <button type="button" className="icon-btn" onClick={() => editGame(d, i)} aria-label={`Edit game ${i + 1}`} title="Edit">
                                   <EditIcon size={20} />

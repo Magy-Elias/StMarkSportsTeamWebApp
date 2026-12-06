@@ -233,8 +233,16 @@ async function notifyUpdated(supabase: ReturnType<typeof createClient>, body: Bo
   return json(200, { sent, failed });
 }
 
-/** Who gets the "games changed" emails (secret GAMES_EMAIL; default: the team email). */
-const gamesEmail = () => Deno.env.get('GAMES_EMAIL') || teamEmail();
+/**
+ * Who gets the "games changed" emails: the games reviewer (app setting
+ * games_email, the same person who marks games done), else the GAMES_EMAIL
+ * secret, else the team email.
+ */
+async function gamesEmail(): Promise<string> {
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const { data } = await admin.from('app_settings').select('value').eq('key', 'games_email').maybeSingle();
+  return data?.value?.trim() || Deno.env.get('GAMES_EMAIL') || teamEmail();
+}
 const GAME_ACTIONS = new Set(['added', 'edited', 'deleted']);
 
 /**
@@ -280,7 +288,7 @@ async function notifyGames(supabase: ReturnType<typeof createClient>, body: Body
     (g): g is Record<string, string | null> => !!g && typeof g === 'object',
   );
 
-  const to = gamesEmail();
+  const to = await gamesEmail();
   const site = Deno.env.get('SITE_URL') ?? '';
   const email = buildGamesChangedEmail(event, { dayIndex: day, by, changes, games }, site);
   try {
