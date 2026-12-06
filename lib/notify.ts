@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase/client';
+import type { GameChange } from '@/lib/gameChanges';
 
 export type EmailResult = { ok: true; to: string } | { ok: false; error: string };
 
@@ -82,6 +83,24 @@ export async function sendEventUpdatedEmails(eventId: string, changes: string[])
     const { data, error } = await supabase.functions.invoke<{ sent?: string[]; failed?: { email: string; error: string }[] }>(
       'notify-event-status',
       { body: { event_id: eventId, kind: 'updated', changes } },
+    );
+    if (error) return { ok: false, error: await functionError(error) };
+    return { ok: true, sent: data?.sent ?? [], failed: data?.failed ?? [] };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Emails the games inbox (GAMES_EMAIL secret in Supabase) that games of a sub
+ * event were added, edited or deleted, with the sub event's games as they are
+ * now. Never throws: the games are saved either way.
+ */
+export async function sendGamesChangedEmail(eventId: string, day: number, changes: GameChange[]): Promise<AssignmentEmailsResult> {
+  try {
+    const { data, error } = await supabase.functions.invoke<{ sent?: string[]; failed?: { email: string; error: string }[] }>(
+      'notify-event-status',
+      { body: { event_id: eventId, kind: 'games', day, game_changes: changes } },
     );
     if (error) return { ok: false, error: await functionError(error) };
     return { ok: true, sent: data?.sent ?? [], failed: data?.failed ?? [] };

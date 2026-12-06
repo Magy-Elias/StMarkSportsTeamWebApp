@@ -468,3 +468,132 @@ export function buildUpdatedEmail(
 
   return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
 }
+
+/** One change to a sub event's games, as sent by Event Management. */
+export type GameChange = { action: 'added' | 'edited' | 'deleted'; name: string };
+
+/** A saved game (day_plans[i].games). */
+export type EmailGame = {
+  name?: string | null;
+  leader?: string | null;
+  description?: string | null;
+  tools?: string | null;
+  pdf_url?: string | null;
+  pdf_name?: string | null;
+  media_url?: string | null;
+};
+
+const CHANGE_WORDS: Record<GameChange['action'], [string, string]> = {
+  added: ['أُضيفت', 'Added'],
+  edited: ['عُدِّلت', 'Edited'],
+  deleted: ['حُذفت', 'Deleted'],
+};
+
+/** Only web links become links in the email. */
+const webLink = (v: unknown) => (typeof v === 'string' && /^https?:\/\/\S+$/i.test(v.trim()) ? v.trim() : null);
+
+/** One game as [label, html, text] rows (empty fields left out). */
+function gameRows(g: EmailGame): [string, string, string][] {
+  const rows: [string, string, string][] = [];
+  const add = (label: string, value: unknown) => {
+    if (filled(value)) rows.push([label, esc(value), String(value)]);
+  };
+  add('اسم اللعبة', g.name);
+  add('قائد اللعبة', g.leader);
+  add('الوصف', g.description);
+  add('الأدوات', g.tools);
+  const pdf = webLink(g.pdf_url);
+  if (pdf) {
+    const name = filled(g.pdf_name) ? String(g.pdf_name) : 'PDF';
+    rows.push(['ملف PDF', `<a href="${esc(pdf)}" style="color:${BLUE};" dir="auto">${esc(name)}</a>`, `${name}: ${pdf}`]);
+  }
+  const media = webLink(g.media_url);
+  if (media) {
+    rows.push(['صورة / فيديو', `<a href="${esc(media)}" style="color:${BLUE};" dir="ltr">${esc(media)}</a>`, media]);
+  }
+  return rows;
+}
+
+/**
+ * Email to the games inbox (GAMES_EMAIL) when someone adds, edits or deletes a
+ * game in Event Management: who did it, what changed, and the sub event's
+ * games as they are now.
+ */
+export function buildGamesChangedEmail(
+  event: AssignmentEmailEvent,
+  info: { dayIndex: number; by: string; changes: GameChange[]; games: EmailGame[] },
+  siteUrl: string,
+  withLogo = true,
+): StatusEmail {
+  const site = siteUrl.replace(/\/+$/, '');
+  const slots = slotsOf(event.schedule);
+  const day = slots[info.dayIndex];
+  const multiDay = slots.length > 1;
+  const dayAr = multiDay ? ` (الحدث الفرعي ${info.dayIndex + 1})` : '';
+  const dayEn = multiDay ? ` (Sub event ${info.dayIndex + 1})` : '';
+  const subject = `ONE99 Sports Team | Games updated: ${event.title}${dayEn}`;
+
+  const changeLines = info.changes.map((c) => {
+    const [ar, en] = CHANGE_WORDS[c.action];
+    return { html: `<li>${ar} <span dir="ltr">(${en})</span>: <strong dir="auto">${esc(c.name)}</strong></li>`, text: `- ${ar} (${en}): ${c.name}` };
+  });
+
+  const dayRows: [string, string, string][] = [];
+  if (day) {
+    const times = timesOf(day);
+    dayRows.push([
+      multiDay ? `الحدث الفرعي ${info.dayIndex + 1}` : 'التاريخ والوقت',
+      `${esc(nameOf(day))}${esc(arDate(day.date))}<br><span dir="ltr" style="color:${MUTED};font-weight:500;">${esc(times)}</span>`,
+      `${nameOf(day)}${arDate(day.date)} ${times}`,
+    ]);
+  }
+
+  const gamesHtml = info.games.length
+    ? info.games
+        .map(
+          (g, i) => `
+            <div style="margin:16px 0 6px;color:${NAVY};font-weight:700;font-size:14px;" dir="ltr">Game ${String(i + 1).padStart(2, '0')}</div>
+            ${tableHtml(gameRows(g))}`,
+        )
+        .join('')
+    : `<p style="margin:8px 0 0;color:${MUTED};font-size:15px;">لا توجد ألعاب الآن.</p>`;
+
+  const badge = `<span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#E3EEFD;color:${BLUE};font-weight:700;font-size:14px;">تحديث الألعاب · <span dir="ltr">Games updated</span></span>`;
+  const open = site
+    ? `
+      <p style="margin:22px 0 0;">
+        <a href="${site}/event-management?event=${encodeURIComponent(event.id)}" style="display:inline-block;padding:11px 22px;border-radius:10px;background:${BLUE};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;">فتح في Event Management</a>
+      </p>`
+    : '';
+  const main = `
+            ${badge}
+            <p style="margin:18px 0 0;font-size:15px;line-height:1.8;color:${NAVY};">قام <strong dir="auto">${esc(info.by)}</strong> بتحديث ألعاب حدث «${esc(event.title)}»${dayAr}.</p>
+            <ul style="margin:14px 0 0;padding:12px 30px 12px 16px;border-radius:12px;background:#FFF9EE;border:1px solid #F5DDB0;color:${NAVY};font-size:15px;line-height:1.9;">
+              ${changeLines.map((l) => l.html).join('')}
+            </ul>
+            ${dayRows.length ? `<div style="margin:24px 0 8px;color:${NAVY};font-weight:700;font-size:15px;">الحدث الفرعي</div>${tableHtml(dayRows)}` : ''}
+            <div style="margin:24px 0 0;color:${NAVY};font-weight:700;font-size:15px;">الألعاب الآن (${info.games.length})</div>
+            ${gamesHtml}
+            ${open}`;
+  const englishLine = `${esc(info.by)} updated the games of “${esc(event.title)}”${dayEn}: ${info.changes
+    .map((c) => `${CHANGE_WORDS[c.action][1].toLowerCase()} “${esc(c.name)}”`)
+    .join(', ')}.`;
+
+  const text = [
+    'ONE99 Sports Team',
+    '',
+    `قام ${info.by} بتحديث ألعاب حدث «${event.title}»${dayAr}.`,
+    '',
+    ...changeLines.map((l) => l.text),
+    ...(dayRows.length ? ['', ...dayRows.map(([label, , plain]) => `${label}: ${plain}`)] : []),
+    '',
+    `الألعاب الآن (${info.games.length}):`,
+    ...info.games.flatMap((g, i) => [
+      `Game ${String(i + 1).padStart(2, '0')}`,
+      ...gameRows(g).map(([label, , plain]) => `  ${label}: ${plain}`),
+    ]),
+    ...(site ? ['', `Event Management: ${site}/event-management?event=${event.id}`] : []),
+  ].join('\n');
+
+  return { subject, html: emailShell(subject, logoHtml(withLogo), main, englishLine), text };
+}

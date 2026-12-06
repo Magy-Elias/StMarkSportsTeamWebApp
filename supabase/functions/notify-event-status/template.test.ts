@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAssignmentEmail, buildNewEventEmail, buildStatusEmail, buildUpdatedEmail } from './template';
+import { buildAssignmentEmail, buildGamesChangedEmail, buildNewEventEmail, buildStatusEmail, buildUpdatedEmail } from './template';
 
 const event = {
   id: 'e1',
@@ -86,5 +86,59 @@ describe('assignment email', () => {
     const { subject, text } = buildAssignmentEmail(one, { ...assignment, dayIndex: 0 }, '');
     expect(subject).not.toContain('Sub event');
     expect(text).not.toContain('الحدث الفرعي:');
+  });
+});
+
+describe('games changed email', () => {
+  const games = [
+    { name: 'Relay', leader: 'Mina', description: 'Teams of 4', tools: 'Cones', pdf_url: 'https://cdn.test/r.pdf', pdf_name: 'Relay rules.pdf', media_url: 'https://youtu.be/x' },
+    { name: 'Tag', leader: null, description: null, tools: null },
+  ];
+  const info = {
+    dayIndex: 1,
+    by: 'Peter',
+    changes: [
+      { action: 'added' as const, name: 'Relay' },
+      { action: 'deleted' as const, name: 'Old game' },
+    ],
+    games,
+  };
+
+  it('says who changed what, on which sub event', () => {
+    const { subject, text } = buildGamesChangedEmail(event, info, 'https://site.test');
+    expect(subject).toBe('ONE99 Sports Team | Games updated: موتمر ابتدائي (Sub event 2)');
+    expect(text).toContain('قام Peter بتحديث ألعاب حدث «موتمر ابتدائي» (الحدث الفرعي 2).');
+    expect(text).toContain('- أُضيفت (Added): Relay');
+    expect(text).toContain('- حُذفت (Deleted): Old game');
+    expect(text).toMatch(/الحدث الفرعي 2: Reflection 2 — .*4:00 PM – 5:00 PM/);
+    expect(text).toContain('Event Management: https://site.test/event-management?event=e1');
+  });
+
+  it('lists the sub event’s games now, with the PDF and image / video links', () => {
+    const { text, html } = buildGamesChangedEmail(event, info, '');
+    expect(text).toContain('الألعاب الآن (2):');
+    expect(text).toContain('  قائد اللعبة: Mina');
+    expect(text).toContain('  ملف PDF: Relay rules.pdf: https://cdn.test/r.pdf');
+    expect(text).toContain('  صورة / فيديو: https://youtu.be/x');
+    expect(html).toContain('href="https://cdn.test/r.pdf"');
+    expect(html).toContain('href="https://youtu.be/x"');
+  });
+
+  it('escapes names and never links to something that is not a web address', () => {
+    const risky = {
+      ...info,
+      by: '<i>P</i>',
+      changes: [{ action: 'edited' as const, name: '<b>x</b>' }],
+      games: [{ name: 'A', media_url: 'javascript:alert(1)' }],
+    };
+    const { html } = buildGamesChangedEmail(event, risky, '');
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(html).toContain('&lt;i&gt;P&lt;/i&gt;');
+    expect(html).not.toContain('javascript:');
+  });
+
+  it('says when no games are left', () => {
+    const { text } = buildGamesChangedEmail(event, { ...info, games: [] }, '');
+    expect(text).toContain('الألعاب الآن (0):');
   });
 });
