@@ -3,6 +3,8 @@ import type { ScheduleSlot } from '@/lib/schedule';
 export type EventStatus = 'pending' | 'approved' | 'completed' | 'declined';
 
 export type EventGame = {
+  /** Set by the database when the game is saved (uuid). */
+  id?: string;
   leader?: string;
   name?: string;
   description?: string;
@@ -12,6 +14,10 @@ export type EventGame = {
   pdf_name?: string;
   /** Link to an image or video. */
   media_url?: string;
+  /** Marked done by the games reviewer: locked from then on. */
+  done?: boolean;
+  done_at?: string;
+  done_by?: string;
 };
 
 export type Event = {

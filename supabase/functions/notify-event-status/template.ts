@@ -1,8 +1,8 @@
 // ONE99 email template for event status updates (approved / declined).
 // Plain TypeScript with no imports, so it runs in the Edge Function (Deno) and
-// can be previewed with Node. The single-file dashboard copy
-// (supabase/functions/_dashboard/notify-event-status.ts) is generated from this
-// file: run `node scripts/build-dashboard-function.mjs` after editing.
+// can be previewed with Node. The function itself (index.ts, and the same file
+// in supabase/functions/_dashboard/) is generated with this template copied in:
+// run `node scripts/build-dashboard-function.mjs` after editing.
 
 export type StatusEmailEvent = {
   title: string;
