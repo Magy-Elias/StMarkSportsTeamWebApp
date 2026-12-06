@@ -1085,6 +1085,27 @@ main.no-sidebar { margin-left: 0; }
 .game-card-leader { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--primary); font-weight: 500; }
 .game-card-text { margin: 4px 0 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .game-card-tools { padding-top: 12px; border-top: 1px solid var(--border); }
+.game-card-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.game-card-link {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 7px 12px; border-radius: 999px;
+  background: var(--color-blue-tint); color: var(--color-navy); font-weight: 600; font-size: 0.92rem; text-decoration: none;
+}
+.game-card-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-card-link:hover { text-decoration: underline; }
+
+/* Game form: attach a PDF. */
+.game-file { display: flex; flex-direction: column; gap: 6px; }
+.game-file-label { font-weight: 600; }
+.form label.game-file-pick {
+  align-self: flex-start; display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer;
+  padding: 10px 18px; border-radius: 10px; border: 1px dashed var(--border-strong); background: #fff;
+  color: var(--color-navy); font-weight: 600;
+}
+.form label.game-file-pick:hover { background: var(--color-blue-tint); }
+.game-file-pick:focus-within { outline: 2px solid var(--color-blue-light); outline-offset: 2px; }
+.game-file-pick:has(input:disabled) { opacity: 0.6; cursor: progress; }
+.game-file-attached { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.game-file-attached a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
 .game-card-empty { color: var(--muted); }
 /* Wider card for pages with a grid of content (Event Management) */
 .card.card-wide { max-width: 1100px; }
