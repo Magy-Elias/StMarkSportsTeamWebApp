@@ -36,7 +36,8 @@ const header = `// notify-event-status: single-file version (safe to paste into 
 // Emails the event's contact (البريد الإلكتروني from Event Registration) when the
 // event is approved or declined: ONE99 logo, a fixed message (approved) or the
 // saved decline message (declined), and all the event details in a table.
-// Also emails the ONE99 team (TEAM_EMAIL, default one.99.stmark@gmail.com) when
+// Also emails the ONE99 team (TEAM_EMAIL, default one.99.stmark@gmail.com, with a
+// copy to every address in the app setting admin_email) when
 // someone submits Event Registration (body { event_id, kind: "submitted" }),
 // and team members when the admin makes them a day's Leader or Co-Leader
 // (body { event_id, kind: "assigned", day, member_ids }), and an event's
@@ -77,6 +78,23 @@ const EVENT_COLUMNS =
 /** Who gets the "new request" email (secret TEAM_EMAIL can change it). */
 const teamEmail = () => Deno.env.get('TEAM_EMAIL') || 'one.99.stmark@gmail.com';
 
+/**
+ * Extra people who get a copy (cc) of every email sent to the team address:
+ * the app setting admin_email, one or more addresses separated by commas,
+ * semicolons, spaces or new lines.
+ */
+async function adminEmails(): Promise<string[]> {
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const { data } = await admin.from('app_settings').select('value').eq('key', 'admin_email').maybeSingle();
+  const team = teamEmail().toLowerCase();
+  return [...new Set(
+    String(data?.value ?? '')
+      .split(/[\\s,;]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@') && e !== team),
+  )];
+}
+
 /** The logo as base64 from the website, or null if it can't be loaded (email is sent without it). */
 async function loadLogo(site: string): Promise<string | null> {
   if (!site) return null;
@@ -93,7 +111,10 @@ async function loadLogo(site: string): Promise<string | null> {
 }
 
 /** Sends one email over SMTP (SMTP_* secrets), with the logo inline if given. */
-async function send(mail: { to: string; subject: string; html: string; text: string; replyTo?: string }, logo: string | null) {
+async function send(
+  mail: { to: string; cc?: string[]; subject: string; html: string; text: string; replyTo?: string },
+  logo: string | null,
+) {
   const user = Deno.env.get('SMTP_USER');
   const pass = Deno.env.get('SMTP_PASS');
   if (!user || !pass) throw new Error('Email is not set up yet (SMTP_USER / SMTP_PASS missing)');
@@ -107,6 +128,7 @@ async function send(mail: { to: string; subject: string; html: string; text: str
   await transporter.sendMail({
     from: Deno.env.get('EMAIL_FROM') || \`ONE99 Sports Team <\${user}>\`,
     to: mail.to,
+    ...(mail.cc?.length ? { cc: mail.cc } : {}),
     subject: mail.subject,
     html: mail.html,
     text: mail.text,
@@ -149,14 +171,16 @@ async function notifyTeam(eventId: string): Promise<Response> {
   const site = Deno.env.get('SITE_URL') ?? '';
   const logo = await loadLogo(site);
   const email = buildNewEventEmail(event, site, logo !== null);
+  let cc: string[] = [];
   try {
     // "Reply" goes to the person who submitted the request.
-    await send({ to: teamEmail(), ...email, replyTo: event.email || undefined }, logo);
+    cc = await adminEmails();
+    await send({ to: teamEmail(), cc, ...email, replyTo: event.email || undefined }, logo);
   } catch (e) {
     await admin.from('events').update({ team_notified_at: null }).eq('id', eventId);
     return json(502, { error: \`Could not send email: \${e instanceof Error ? e.message : String(e)}\` });
   }
-  return json(200, { sent: true, to: teamEmail() });
+  return json(200, { sent: true, to: teamEmail(), cc });
 }
 
 type Body = {
@@ -339,15 +363,17 @@ async function notifyGames(supabase: ReturnType<typeof createClient>, body: Body
   );
 
   const to = await gamesEmail();
+  // Games emails that go to the team address are copied to admin_email too.
+  const cc = to.toLowerCase() === teamEmail().toLowerCase() ? await adminEmails() : [];
   const site = Deno.env.get('SITE_URL') ?? '';
   const logo = await loadLogo(site);
   const email = buildGamesChangedEmail(event, { dayIndex: day, by, changes, games }, site, logo !== null);
   try {
-    await send({ to, ...email, replyTo: userEmail || undefined }, logo);
+    await send({ to, cc, ...email, replyTo: userEmail || undefined }, logo);
   } catch (e) {
-    return json(200, { sent: [], failed: [{ email: to, error: e instanceof Error ? e.message : String(e) }] });
+    return json(200, { sent: [], failed: [to, ...cc].map((email) => ({ email, error: e instanceof Error ? e.message : String(e) })) });
   }
-  return json(200, { sent: [to], failed: [] });
+  return json(200, { sent: [to, ...cc], failed: [] });
 }
 
 Deno.serve(async (req) => {
