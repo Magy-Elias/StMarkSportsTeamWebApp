@@ -23,7 +23,7 @@ const formatDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
 /** The Pending tab of the Events page: new events waiting to be approved or declined. */
-export default function PendingEvents() {
+export default function PendingEvents({ date = '' }: { date?: string }) {
   // Only the admin can approve or decline; members can look.
   const admin = useIsAdmin();
   const [events, setEvents] = useState<PendingEvent[]>([]);
@@ -45,6 +45,14 @@ export default function PendingEvents() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // With a date picked (the Events page's filter), only events that have a day on it.
+  const shown = date
+    ? events.filter((ev) => {
+        const days = parseSchedule(ev.schedule);
+        return days.length ? days.some((d) => d.date === date) : ev.event_date === date;
+      })
+    : events;
 
   useEffect(() => {
     supabase
@@ -93,6 +101,10 @@ export default function PendingEvents() {
       {loadError && <p className="error">Could not load events: {loadError}</p>}
       {actionError && <p className="error" role="alert">{actionError}</p>}
 
+      {!loading && !loadError && events.length > 0 && shown.length === 0 && (
+        <p className="muted">No pending events on {formatDate(date)}.</p>
+      )}
+
       {!loading && !loadError && events.length === 0 && (
         <div className="empty-state">
           <CheckIcon size={28} />
@@ -101,7 +113,7 @@ export default function PendingEvents() {
       )}
 
       <div className="pending-list">
-        {events.map((ev) => {
+        {shown.map((ev) => {
           const approved = approvedIds.has(ev.id);
           const declineMessage = declined[ev.id];
           const slots = parseSchedule(ev.schedule);
