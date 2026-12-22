@@ -4,6 +4,7 @@ import { formatRange, formatTimes, orderedTimes, parseSchedule, subEventName, ty
 import { names, parseDayPlans, type DayPlan } from '@/lib/dayPlans';
 import { CONFERENCE_COLUMNS, conferenceOf, type Conference } from '@/lib/conferences';
 import EventsDateFilter from '@/components/EventsDateFilter';
+import PendingEvents from '@/components/PendingEvents';
 import { isAdmin } from '@/lib/roles';
 import { getViewer } from '@/lib/viewer';
 import { displayStatus, hasGamesPlan, lastEventDate, teamToday } from '@/lib/status';
@@ -20,8 +21,8 @@ import {
   UserIcon,
 } from '@/components/icons';
 
-// Events that have been reviewed: two tabs, Approved and Declined.
-// Each tab has its own address (/events and /events?tab=declined).
+// All events, in tabs: Pending (waiting for review), Upcoming, Completed and Declined.
+// Each tab has its own address (/events, /events?tab=pending, …).
 
 type Row = {
   id: string;
@@ -74,9 +75,10 @@ export default async function EventsPage({
   searchParams: Promise<{ tab?: string; date?: string; time?: string }>;
 }) {
   const { tab, date: dateParam, time } = await searchParams;
-  // Tabs: Upcoming (default), Completed (last day has passed), Declined.
-  const active = tab === 'declined' ? 'declined' : tab === 'completed' ? 'completed' : 'upcoming';
-  const dated = active !== 'declined';
+  // Tabs: Pending, Upcoming (default), Completed (last day has passed), Declined.
+  const active =
+    tab === 'pending' ? 'pending' : tab === 'declined' ? 'declined' : tab === 'completed' ? 'completed' : 'upcoming';
+  const dated = active === 'upcoming' || active === 'completed';
   // Upcoming / Completed: filter by date, then pick a time to see who leads what.
   const date = dated && isDate(dateParam) ? (dateParam as string) : '';
   /** A link on this page that keeps the current tab, e.g. eventsHref({ date }). */
@@ -93,7 +95,7 @@ export default async function EventsPage({
       'id, title, event_date, status, location, responsible_person, phone, email, schedule, day_plans, category, leader, co_leader, games, decline_reason, declined_at',
     )
     // "completed" in older rows also means approved.
-    .in('status', ['approved', 'completed', 'declined'])
+    .in('status', ['pending', 'approved', 'completed', 'declined'])
     .order('event_date', { ascending: true });
 
   // Conferences, to show which one a Conference event belongs to.
@@ -104,7 +106,8 @@ export default async function EventsPage({
   const today = teamToday();
   // Approved events: upcoming (soonest first) until their last day has passed,
   // then completed (most recent first).
-  const approved = rows.filter((e) => e.status !== 'declined');
+  const pendingCount = rows.filter((e) => e.status === 'pending').length;
+  const approved = rows.filter((e) => e.status === 'approved' || e.status === 'completed');
   const upcoming = approved.filter((e) => lastEventDate(e) >= today);
   const completedList = approved.filter((e) => lastEventDate(e) < today).reverse();
   // The open tab's events (the date filter works on these).
@@ -146,12 +149,19 @@ export default async function EventsPage({
       <header className="page-header">
         <div>
           <h1>Events</h1>
-          <p className="muted">Approved events, upcoming and completed, and declined ones.</p>
+          <p className="muted">Pending events waiting for review, approved events (upcoming and completed), and declined ones.</p>
         </div>
         {dated && <EventsDateFilter date={date} eventDates={eventDates} today={today} basePath={eventsHref()} />}
       </header>
 
       <nav className="tabs" aria-label="Event status">
+        <Link
+          href="/events?tab=pending"
+          className={`tab${active === 'pending' ? ' is-active' : ''}`}
+          aria-current={active === 'pending' ? 'page' : undefined}
+        >
+          <ClockIcon size={17} /> Pending Events <span className="tab-count">{pendingCount}</span>
+        </Link>
         <Link
           href="/events"
           className={`tab${active === 'upcoming' ? ' is-active' : ''}`}
@@ -176,6 +186,8 @@ export default async function EventsPage({
       </nav>
 
       {error && <p className="error">Could not load events: {error.message}</p>}
+
+      {active === 'pending' && <PendingEvents />}
 
       {date && (
         <section className="events-filter" aria-label={`Times on ${formatDate(date)}`}>
@@ -251,7 +263,7 @@ export default async function EventsPage({
         </section>
       )}
 
-      {!error && !selectedTime && list.length === 0 && !date && (
+      {active !== 'pending' && !error && !selectedTime && list.length === 0 && !date && (
         <div className="empty-state">
           {active === 'declined' ? <CloseIcon size={28} /> : active === 'completed' ? <CheckIcon size={28} /> : <CalendarIcon size={28} />}
           <p>
@@ -260,7 +272,7 @@ export default async function EventsPage({
         </div>
       )}
 
-      {!selectedTime && (
+      {active !== 'pending' && !selectedTime && (
       <div className="pending-list">
         {list.map((ev) => {
           const days = parseSchedule(ev.schedule);
