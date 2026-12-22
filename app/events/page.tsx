@@ -11,6 +11,8 @@ import { displayStatus, hasGamesPlan, lastEventDate, teamToday } from '@/lib/sta
 import {
   CalendarIcon,
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ClockIcon,
   CloseIcon,
   EyeIcon,
@@ -55,6 +57,9 @@ const timeKey = (r?: TimeRange) => {
   const { from, to } = orderedTimes(r);
   return `${from}-${to}`;
 };
+/** Completed events shown per page. */
+const COMPLETED_PAGE_SIZE = 10;
+
 const isDate = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
 /** Every time slot of the given events' sub events on `date` (events without sub events use their main date). */
@@ -72,9 +77,9 @@ function slotsOn(events: Row[], date: string): Slot[] {
 export default async function EventsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; date?: string; time?: string }>;
+  searchParams: Promise<{ tab?: string; date?: string; time?: string; page?: string }>;
 }) {
-  const { tab, date: dateParam, time } = await searchParams;
+  const { tab, date: dateParam, time, page: pageParam } = await searchParams;
   // Tabs: Pending, Upcoming (default), Completed (last day has passed), Declined.
   const active =
     tab === 'pending' ? 'pending' : tab === 'declined' ? 'declined' : tab === 'completed' ? 'completed' : 'upcoming';
@@ -142,7 +147,15 @@ export default async function EventsPage({
   ].sort();
 
   const onDate = new Set(slots.map((s) => s.event.id));
-  const list = dated ? tabEvents.filter((e) => !date || onDate.has(e.id)) : declined;
+  const fullList = dated ? tabEvents.filter((e) => !date || onDate.has(e.id)) : declined;
+  // Completed events come in pages (?page=2, …); other tabs show everything.
+  const paged = active === 'completed';
+  const pageCount = paged ? Math.max(1, Math.ceil(fullList.length / COMPLETED_PAGE_SIZE)) : 1;
+  const page = Math.min(Math.max(1, Number.parseInt(pageParam ?? '', 10) || 1), pageCount);
+  const pageStart = (page - 1) * COMPLETED_PAGE_SIZE;
+  const list = paged ? fullList.slice(pageStart, pageStart + COMPLETED_PAGE_SIZE) : fullList;
+  /** Link to another page of completed events, keeping the date filter. */
+  const pageHref = (n: number) => eventsHref({ ...(date ? { date } : {}), ...(n > 1 ? { page: String(n) } : {}) });
 
   return (
     <section className="page page-spaced">
@@ -348,6 +361,34 @@ export default async function EventsPage({
           );
         })}
       </div>
+      )}
+
+      {paged && !selectedTime && pageCount > 1 && (
+        <nav className="bar-pager events-pager" aria-label="Completed events pages">
+          <span className="bar-pager-info">
+            {pageStart + 1}–{pageStart + list.length} of {fullList.length} events · Page {page} of {pageCount}
+          </span>
+          <span className="bar-pager-buttons">
+            {page > 1 ? (
+              <Link href={pageHref(page - 1)} className="btn btn-ghost btn-sm">
+                <ChevronLeftIcon size={16} /> Previous
+              </Link>
+            ) : (
+              <span className="btn btn-ghost btn-sm" aria-disabled="true">
+                <ChevronLeftIcon size={16} /> Previous
+              </span>
+            )}
+            {page < pageCount ? (
+              <Link href={pageHref(page + 1)} className="btn btn-ghost btn-sm">
+                Next <ChevronRightIcon size={16} />
+              </Link>
+            ) : (
+              <span className="btn btn-ghost btn-sm" aria-disabled="true">
+                Next <ChevronRightIcon size={16} />
+              </span>
+            )}
+          </span>
+        </nav>
       )}
     </section>
   );
