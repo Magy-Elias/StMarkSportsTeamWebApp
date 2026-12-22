@@ -1402,26 +1402,63 @@ main { min-height: 100dvh; }
 }
 
 /* Loading screen (app/loading.tsx): grey blocks that gently pulse while a page loads. */
-.page-loading { display: flex; flex-direction: column; gap: 16px; }
-.skeleton { background: #E6EDF6; border-radius: 12px; animation: skeleton-pulse 1.2s ease-in-out infinite; }
-.skeleton-title { width: 40%; height: 34px; }
-.skeleton-line { width: 65%; height: 18px; }
-.skeleton-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 16px; margin-top: 8px; }
-.skeleton-card { height: 150px; border-radius: 18px; }
-@keyframes skeleton-pulse { 50% { opacity: 0.5; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+.page-loading { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
 
 /* Loader shown in the page area while the next page or tab loads (components/NavigationProvider.tsx). */
 .nav-loader { display: none; align-items: center; justify-content: center; min-height: 60vh; }
 .nav-content.is-loading { display: none; }
 .nav-content.is-loading + .nav-loader { display: flex; }
-.spinner {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 4px solid var(--color-blue-tint);
-  border-top-color: var(--primary);
-  animation: spin 0.8s linear infinite;
+
+/* The logo loader (components/LogoLoader.tsx): the logo bounces like a ball. */
+.logo-loader { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.logo-loader-stage { position: relative; width: 140px; height: 150px; }
+.logo-loader-ball {
+  position: absolute; left: 50%; top: 0; width: 76px; height: 76px; margin-left: -38px;
+  transform-origin: 50% 100%;
+  animation: logo-bounce 1.1s infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.logo-loader-logo {
+  display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; padding: 4px;
+  box-shadow: 0 6px 18px rgba(11, 34, 90, 0.18), inset 0 0 0 2px var(--color-blue-tint);
+  animation: logo-spin 1.1s linear infinite;
+}
+.logo-loader-shadow, .logo-loader-ripple {
+  position: absolute; left: 50%; bottom: 6px; width: 70px; height: 12px; margin-left: -35px; border-radius: 50%;
+}
+.logo-loader-shadow { background: radial-gradient(closest-side, rgba(11, 34, 90, 0.35), transparent); animation: logo-shadow 1.1s infinite; }
+.logo-loader-ripple { border: 2px solid var(--color-blue-light); opacity: 0; animation: logo-ripple 1.1s infinite; }
+.logo-loader-text { margin: 0; color: var(--color-navy); font-weight: 600; letter-spacing: 0.02em; }
+.logo-loader-dots span { animation: logo-dot 1.1s infinite; opacity: 0.2; }
+.logo-loader-dots span:nth-child(2) { animation-delay: 0.18s; }
+.logo-loader-dots span:nth-child(3) { animation-delay: 0.36s; }
+
+/* Falls faster and faster, squashes on landing, then slows as it rises. */
+@keyframes logo-bounce {
+  0% { transform: translateY(0) scale(1, 1); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  46% { transform: translateY(66px) scale(0.96, 1.05); animation-timing-function: ease-out; }
+  52% { transform: translateY(68px) scale(1.18, 0.8); animation-timing-function: ease-out; }
+  60% { transform: translateY(58px) scale(0.95, 1.06); animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes logo-spin { to { transform: rotate(360deg); } }
+/* Shadow: small and faint while the ball is up, big and dark when it lands. */
+@keyframes logo-shadow {
+  0%, 100% { transform: scale(0.45); opacity: 0.35; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  52% { transform: scale(1.1); opacity: 1; animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1); }
+}
+/* Ripple: spreads across the floor from the moment of landing. */
+@keyframes logo-ripple {
+  0%, 50% { transform: scale(0.6); opacity: 0; }
+  53% { transform: scale(0.7); opacity: 0.9; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+@keyframes logo-dot { 0%, 100% { opacity: 0.2; } 40% { opacity: 1; } }
+
+/* Less motion: the logo stays still and gently pulses. */
+@media (prefers-reduced-motion: reduce) {
+  .logo-loader-ball { top: 40px; animation: logo-pulse 1.6s ease-in-out infinite; }
+  .logo-loader-logo, .logo-loader-ripple, .logo-loader-dots span { animation: none; }
+  .logo-loader-dots span { opacity: 1; }
+  .logo-loader-shadow { animation: none; transform: scale(0.8); }
+}
+@keyframes logo-pulse { 50% { transform: scale(0.92); opacity: 0.7; } }

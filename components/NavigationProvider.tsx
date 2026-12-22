@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import LogoLoader from '@/components/LogoLoader';
 
 // Shows a loader inside the page area as soon as a link is clicked, until the
 // next page (or tab) has loaded its data. Without it the old page stays on
@@ -72,9 +73,8 @@ export function NavContent({ children }: { children: React.ReactNode }) {
       <div className={`nav-content${loading ? ' is-loading' : ''}`} aria-busy={loading || undefined}>
         {children}
       </div>
-      <div className="nav-loader" role="status" aria-live="polite">
-        <span className="spinner" aria-hidden="true" />
-        <span className="sr-only">Loading…</span>
+      <div className="nav-loader">
+        {loading && <LogoLoader />}
       </div>
     </>
   );
