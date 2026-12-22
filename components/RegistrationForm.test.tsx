@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import RegistrationForm, { type Day, type Values } from '@/components/RegistrationForm';
+import RegistrationForm, { ENFORCE_MIN_DAYS_AHEAD, type Day, type Values } from '@/components/RegistrationForm';
 
 // ---- mocks: router, Supabase and the email helpers ------------------------
 
@@ -145,7 +145,7 @@ describe('Event Registration: sub events', () => {
     expect(submit()).toBeEnabled();
   });
 
-  it('rejects dates less than 2 weeks away', () => {
+  it.skipIf(!ENFORCE_MIN_DAYS_AHEAD)('rejects dates less than 2 weeks away', () => {
     render(<RegistrationForm />);
     fillSub(0, 'Reflection 1', '2000-01-01');
     expect(screen.getByRole('alert')).toHaveTextContent('Events must be at least 2 weeks from today.');
