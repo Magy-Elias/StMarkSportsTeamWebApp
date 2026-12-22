@@ -28,6 +28,8 @@ const CATEGORIES = [
 ] as const;
 /** Every sub event must be at least this many days from today. */
 const MIN_DAYS_AHEAD = 14;
+// Turned off for now: set back to true to require events to be at least MIN_DAYS_AHEAD days away.
+export const ENFORCE_MIN_DAYS_AHEAD = false;
 
 /** One sub event in the form: a date (two sub events may share one), its goal and 1+ time slots. */
 export type Day = { date: string; station: string; title: string; times: TimeRange[] };
@@ -147,7 +149,9 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   // Earliest allowed date; worked out in the browser so it uses the visitor's "today".
   const [minDate, setMinDate] = useState('');
-  useEffect(() => setMinDate(daysFromToday(MIN_DAYS_AHEAD)), []);
+  useEffect(() => {
+    if (ENFORCE_MIN_DAYS_AHEAD) setMinDate(daysFromToday(MIN_DAYS_AHEAD));
+  }, []);
 
   const set = (key: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -403,8 +407,13 @@ export default function RegistrationForm({ edit }: { edit?: EditEvent }) {
           <p className="reg-note">
             <ClockIcon size={18} />
             <span>
-              Events must be at least 2 weeks from today. Two sub events can be on the same date.{' '}
-              <span dir="rtl" lang="ar">· لا يمكن أن يكون موعد الحدث قبل مرور أسبوعين</span>
+              {ENFORCE_MIN_DAYS_AHEAD && 'Events must be at least 2 weeks from today. '}Two sub events can be on the same date.
+              {ENFORCE_MIN_DAYS_AHEAD && (
+                <>
+                  {' '}
+                  <span dir="rtl" lang="ar">· لا يمكن أن يكون موعد الحدث قبل مرور أسبوعين</span>
+                </>
+              )}
             </span>
           </p>
           {days.map((d, i) => {
