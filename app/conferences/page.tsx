@@ -39,7 +39,7 @@ export default async function ConferencesPage() {
     new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
-    <section className="page page-full">
+    <section className="page page-full page-spaced">
       <header className="page-header">
         <div>
           <h1>Conferences</h1>

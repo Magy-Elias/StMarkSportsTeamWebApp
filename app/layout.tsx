@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { IBM_Plex_Sans_Arabic, Inter } from 'next/font/google';
 import Sidebar from '@/components/sidebar';
+import NavigationProvider, { NavContent } from '@/components/NavigationProvider';
 import ViewerProvider from '@/components/ViewerProvider';
 import { getViewer } from '@/lib/viewer';
 import './globals.css';
@@ -35,12 +36,16 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${arabic.variable} h-full`}>
       <body className="min-h-full antialiased">
-        <div className="flex h-dvh">
-          {withMenu && viewer && <Sidebar viewer={viewer} />}
-          <main className={`flex-1 overflow-y-auto${withMenu ? '' : ' no-sidebar'}`}>
-            <ViewerProvider viewer={viewer}>{children}</ViewerProvider>
-          </main>
-        </div>
+        <NavigationProvider>
+          <div className="flex h-dvh">
+            {withMenu && viewer && <Sidebar viewer={viewer} />}
+            <main className={`flex-1 overflow-y-auto${withMenu ? '' : ' no-sidebar'}`}>
+              <NavContent>
+                <ViewerProvider viewer={viewer}>{children}</ViewerProvider>
+              </NavContent>
+            </main>
+          </div>
+        </NavigationProvider>
       </body>
     </html>
   );
