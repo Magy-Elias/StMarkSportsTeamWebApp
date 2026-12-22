@@ -11,6 +11,8 @@ import { displayStatus, hasGamesPlan, lastEventDate, teamToday } from '@/lib/sta
 import {
   CalendarIcon,
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ClockIcon,
   CloseIcon,
   EyeIcon,
@@ -55,6 +57,9 @@ const timeKey = (r?: TimeRange) => {
   const { from, to } = orderedTimes(r);
   return `${from}-${to}`;
 };
+/** Completed events shown per page. */
+const COMPLETED_PAGE_SIZE = 10;
+
 const isDate = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
 /** Every time slot of the given events' sub events on `date` (events without sub events use their main date). */
@@ -72,15 +77,16 @@ function slotsOn(events: Row[], date: string): Slot[] {
 export default async function EventsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; date?: string; time?: string }>;
+  searchParams: Promise<{ tab?: string; date?: string; time?: string; page?: string }>;
 }) {
-  const { tab, date: dateParam, time } = await searchParams;
+  const { tab, date: dateParam, time, page: pageParam } = await searchParams;
   // Tabs: Pending, Upcoming (default), Completed (last day has passed), Declined.
   const active =
     tab === 'pending' ? 'pending' : tab === 'declined' ? 'declined' : tab === 'completed' ? 'completed' : 'upcoming';
-  const dated = active === 'upcoming' || active === 'completed';
-  // Upcoming / Completed: filter by date, then pick a time to see who leads what.
-  const date = dated && isDate(dateParam) ? (dateParam as string) : '';
+  // Every tab can be filtered by date. Upcoming / Completed then also let you
+  // pick a time to see who leads what.
+  const withTimes = active === 'upcoming' || active === 'completed';
+  const date = isDate(dateParam) ? (dateParam as string) : '';
   /** A link on this page that keeps the current tab, e.g. eventsHref({ date }). */
   const eventsHref = (params: Record<string, string> = {}) => {
     const qs = new URLSearchParams({ ...(active === 'upcoming' ? {} : { tab: active }), ...params }).toString();
@@ -106,22 +112,23 @@ export default async function EventsPage({
   const today = teamToday();
   // Approved events: upcoming (soonest first) until their last day has passed,
   // then completed (most recent first).
-  const pendingCount = rows.filter((e) => e.status === 'pending').length;
   const approved = rows.filter((e) => e.status === 'approved' || e.status === 'completed');
   const upcoming = approved.filter((e) => lastEventDate(e) >= today);
   const completedList = approved.filter((e) => lastEventDate(e) < today).reverse();
-  // The open tab's events (the date filter works on these).
-  const tabEvents = active === 'upcoming' ? upcoming : active === 'completed' ? completedList : [];
+  const pending = rows.filter((e) => e.status === 'pending');
   // Declined: most recently declined first.
   const declined = rows
     .filter((e) => e.status === 'declined')
     .sort((a, b) => (b.declined_at ?? '').localeCompare(a.declined_at ?? ''));
+  // The open tab's events (the date filter works on these).
+  const tabEvents =
+    active === 'pending' ? pending : active === 'upcoming' ? upcoming : active === 'completed' ? completedList : declined;
   const slots = date ? slotsOn(tabEvents, date) : [];
   // The times on that date, earliest first, each with its events.
   const times = [...new Set(slots.map((s) => timeKey(s.range)))].sort((a, b) =>
     a === NO_TIME ? 1 : b === NO_TIME ? -1 : a.localeCompare(b),
   );
-  const selectedTime = time && times.includes(time) ? time : '';
+  const selectedTime = withTimes && time && times.includes(time) ? time : '';
   const timeSlots = slots
     .filter((s) => timeKey(s.range) === selectedTime)
     .sort((a, b) => a.event.title.localeCompare(b.event.title));
@@ -142,7 +149,15 @@ export default async function EventsPage({
   ].sort();
 
   const onDate = new Set(slots.map((s) => s.event.id));
-  const list = dated ? tabEvents.filter((e) => !date || onDate.has(e.id)) : declined;
+  const fullList = tabEvents.filter((e) => !date || onDate.has(e.id));
+  // Completed events come in pages (?page=2, …); other tabs show everything.
+  const paged = active === 'completed';
+  const pageCount = paged ? Math.max(1, Math.ceil(fullList.length / COMPLETED_PAGE_SIZE)) : 1;
+  const page = Math.min(Math.max(1, Number.parseInt(pageParam ?? '', 10) || 1), pageCount);
+  const pageStart = (page - 1) * COMPLETED_PAGE_SIZE;
+  const list = paged ? fullList.slice(pageStart, pageStart + COMPLETED_PAGE_SIZE) : fullList;
+  /** Link to another page of completed events, keeping the date filter. */
+  const pageHref = (n: number) => eventsHref({ ...(date ? { date } : {}), ...(n > 1 ? { page: String(n) } : {}) });
 
   return (
     <section className="page page-spaced">
@@ -151,7 +166,7 @@ export default async function EventsPage({
           <h1>Events</h1>
           <p className="muted">Pending events waiting for review, approved events (upcoming and completed), and declined ones.</p>
         </div>
-        {dated && <EventsDateFilter date={date} eventDates={eventDates} today={today} basePath={eventsHref()} />}
+        <EventsDateFilter date={date} eventDates={eventDates} today={today} basePath={eventsHref()} />
       </header>
 
       <nav className="tabs" aria-label="Event status">
@@ -160,7 +175,7 @@ export default async function EventsPage({
           className={`tab${active === 'pending' ? ' is-active' : ''}`}
           aria-current={active === 'pending' ? 'page' : undefined}
         >
-          <ClockIcon size={17} /> Pending Events <span className="tab-count">{pendingCount}</span>
+          <ClockIcon size={17} /> Pending Events <span className="tab-count">{pending.length}</span>
         </Link>
         <Link
           href="/events"
@@ -187,9 +202,9 @@ export default async function EventsPage({
 
       {error && <p className="error">Could not load events: {error.message}</p>}
 
-      {active === 'pending' && <PendingEvents />}
+      {active === 'pending' && <PendingEvents date={date} />}
 
-      {date && (
+      {withTimes && date && (
         <section className="events-filter" aria-label={`Times on ${formatDate(date)}`}>
           <h2 className="events-filter-title">Times on {formatDate(date)}</h2>
           {(
@@ -261,6 +276,10 @@ export default async function EventsPage({
             </table>
           </div>
         </section>
+      )}
+
+      {active === 'declined' && !error && date && list.length === 0 && (
+        <p className="muted">No declined events on {formatDate(date)}.</p>
       )}
 
       {active !== 'pending' && !error && !selectedTime && list.length === 0 && !date && (
@@ -348,6 +367,34 @@ export default async function EventsPage({
           );
         })}
       </div>
+      )}
+
+      {paged && !selectedTime && pageCount > 1 && (
+        <nav className="bar-pager events-pager" aria-label="Completed events pages">
+          <span className="bar-pager-info">
+            {pageStart + 1}–{pageStart + list.length} of {fullList.length} events · Page {page} of {pageCount}
+          </span>
+          <span className="bar-pager-buttons">
+            {page > 1 ? (
+              <Link href={pageHref(page - 1)} className="btn btn-ghost btn-sm">
+                <ChevronLeftIcon size={16} /> Previous
+              </Link>
+            ) : (
+              <span className="btn btn-ghost btn-sm" aria-disabled="true">
+                <ChevronLeftIcon size={16} /> Previous
+              </span>
+            )}
+            {page < pageCount ? (
+              <Link href={pageHref(page + 1)} className="btn btn-ghost btn-sm">
+                Next <ChevronRightIcon size={16} />
+              </Link>
+            ) : (
+              <span className="btn btn-ghost btn-sm" aria-disabled="true">
+                Next <ChevronRightIcon size={16} />
+              </span>
+            )}
+          </span>
+        </nav>
       )}
     </section>
   );

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } from '@/components/icons';
 
 // "Filter by date" button for the Events page. Opens a calendar where days that
-// have approved events are highlighted (other days can't be picked). Picking a
+// have events in the open tab are highlighted (other days can't be picked). Picking a
 // day opens /events?date=YYYY-MM-DD; the × clears it (all events).
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
