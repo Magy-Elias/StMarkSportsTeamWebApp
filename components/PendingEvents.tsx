@@ -1,37 +1,52 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase/client';
 import DeclineDialog from '@/components/DeclineDialog';
 import { useIsAdmin } from '@/components/ViewerProvider';
 import { sendStatusEmail, type EmailResult } from '@/lib/notify';
-import { formatTimes, parseSchedule, subEventName, type ScheduleSlot } from '@/lib/schedule';
+import { formatTimes, parseSchedule, subEventName } from '@/lib/schedule';
 import { CalendarIcon, CheckIcon, ClockIcon, CloseIcon, EyeIcon, GamesIcon, MailIcon, PhoneIcon, PinIcon, UserIcon } from '@/components/icons';
 
-type PendingEvent = {
+export type PendingEvent = {
   id: string;
   title: string;
   event_date: string;
   location?: string | null;
   responsible_person?: string | null;
   phone?: string | null;
-  schedule?: ScheduleSlot[] | null;
+  schedule?: unknown;
+  status: string;
+  decline_reason?: string | null;
 };
+
+/** What changed when an event was approved or declined here. */
+export type PendingChange = { status: string; decline_reason?: string; declined_at?: string };
 
 const formatDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-/** The Pending tab of the Events page: new events waiting to be approved or declined. */
-export default function PendingEvents({ date = '' }: { date?: string }) {
+/**
+ * The Pending tab of the Events page: new events waiting to be approved or
+ * declined. The page passes them (already filtered by the picked date, if any)
+ * and `total`, how many are on the tab in all. Events approved or declined here
+ * stay on the tab, marked, and `onChange` tells the page.
+ */
+export default function PendingEvents({
+  events,
+  total,
+  date = '',
+  onChange,
+}: {
+  events: PendingEvent[];
+  total: number;
+  date?: string;
+  onChange: (id: string, change: PendingChange) => void;
+}) {
   // Only the admin can approve or decline; members can look.
   const admin = useIsAdmin();
-  const [events, setEvents] = useState<PendingEvent[]>([]);
-  // Approved on this visit: the card stays, marked approved, with Event Management enabled.
-  const [approvedIds, setApprovedIds] = useState<Set<string>>(new Set());
   const [approvingId, setApprovingId] = useState<string | null>(null);
-  // Declined on this visit: the card stays, marked declined, showing the message.
-  const [declined, setDeclined] = useState<Record<string, string>>({});
   // Result of the status email for each event approved/declined on this visit
   // ('sending' while it's on its way).
   const [emails, setEmails] = useState<Record<string, EmailResult | 'sending'>>({});
@@ -42,30 +57,7 @@ export default function PendingEvents({ date = '' }: { date?: string }) {
   };
   // Event whose "Decline" box is open.
   const [decliningEvent, setDecliningEvent] = useState<PendingEvent | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  // With a date picked (the Events page's filter), only events that have a day on it.
-  const shown = date
-    ? events.filter((ev) => {
-        const days = parseSchedule(ev.schedule);
-        return days.length ? days.some((d) => d.date === date) : ev.event_date === date;
-      })
-    : events;
-
-  useEffect(() => {
-    supabase
-      .from('events')
-      .select('id, title, event_date, location, responsible_person, phone, schedule')
-      .eq('status', 'pending')
-      .order('event_date', { ascending: true })
-      .then(({ data, error }) => {
-        if (error) setLoadError(error.message);
-        else setEvents(data ?? []);
-        setLoading(false);
-      });
-  }, []);
 
   const approve = async (id: string) => {
     setApprovingId(id);
@@ -73,17 +65,15 @@ export default function PendingEvents({ date = '' }: { date?: string }) {
     const { error } = await supabase.from('events').update({ status: 'approved' }).eq('id', id);
     setApprovingId(null);
     if (error) return setActionError(`Could not approve: ${error.message}`);
-    setApprovedIds((prev) => new Set(prev).add(id));
+    onChange(id, { status: 'approved' });
     void notify(id);
   };
 
   const decline = async (id: string, message: string) => {
-    const { error } = await supabase
-      .from('events')
-      .update({ status: 'declined', decline_reason: message, declined_at: new Date().toISOString() })
-      .eq('id', id);
+    const change = { status: 'declined', decline_reason: message, declined_at: new Date().toISOString() };
+    const { error } = await supabase.from('events').update(change).eq('id', id);
     if (error) return `Could not decline: ${error.message}`;
-    setDeclined((prev) => ({ ...prev, [id]: message }));
+    onChange(id, change);
     setDecliningEvent(null);
     void notify(id);
     return null;
@@ -97,15 +87,13 @@ export default function PendingEvents({ date = '' }: { date?: string }) {
           : 'New events waiting for the admin to approve or decline them.'}
       </p>
 
-      {loading && <p className="muted">Loading…</p>}
-      {loadError && <p className="error">Could not load events: {loadError}</p>}
       {actionError && <p className="error" role="alert">{actionError}</p>}
 
-      {!loading && !loadError && events.length > 0 && shown.length === 0 && (
+      {total > 0 && events.length === 0 && (
         <p className="muted">No pending events on {formatDate(date)}.</p>
       )}
 
-      {!loading && !loadError && events.length === 0 && (
+      {total === 0 && (
         <div className="empty-state">
           <CheckIcon size={28} />
           <p>No pending events. You&apos;re all caught up.</p>
@@ -113,9 +101,10 @@ export default function PendingEvents({ date = '' }: { date?: string }) {
       )}
 
       <div className="pending-list">
-        {shown.map((ev) => {
-          const approved = approvedIds.has(ev.id);
-          const declineMessage = declined[ev.id];
+        {events.map((ev) => {
+          // Approved / declined on this visit: the card stays, marked.
+          const approved = ev.status === 'approved';
+          const declineMessage = ev.status === 'declined' ? ev.decline_reason || '—' : '';
           const slots = parseSchedule(ev.schedule);
           return (
             <article

@@ -6,11 +6,15 @@ import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { CalendarIcon, FormIcon, GamesIcon, HomeIcon, ListIcon, LogoutIcon, UsersIcon, BoxIcon, UserIcon } from '@/components/icons';
 import { isAdmin, type Viewer } from '@/lib/roles';
+import { usePendingHref } from '@/components/NavigationProvider';
 
 export default function Sidebar({ viewer }: { viewer: Viewer }) {
   const email = viewer.email;
   const admin = isAdmin(viewer);
-  const pathname = usePathname();
+  const pendingHref = usePendingHref();
+  // While a page is opening, highlight it already.
+  const currentPath = usePathname();
+  const pathname = pendingHref ? pendingHref.split(/[?#]/)[0] : currentPath;
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   // Mobile only: whether the slide-out menu is open.
