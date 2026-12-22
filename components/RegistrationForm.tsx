@@ -28,8 +28,8 @@ const CATEGORIES = [
 ] as const;
 /** Every sub event must be at least this many days from today. */
 const MIN_DAYS_AHEAD = 14;
-// Turned off for now: set back to true to require events to be at least MIN_DAYS_AHEAD days away.
-export const ENFORCE_MIN_DAYS_AHEAD = false;
+// Set to false to let events be registered for any date, without the MIN_DAYS_AHEAD minimum.
+export const ENFORCE_MIN_DAYS_AHEAD = true;
 
 /** One sub event in the form: a date (two sub events may share one), its goal and 1+ time slots. */
 export type Day = { date: string; station: string; title: string; times: TimeRange[] };
